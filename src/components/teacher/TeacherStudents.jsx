@@ -12,6 +12,7 @@ import {
 } from '../../services/gsheet';
 import { Modal, ModalFooter, ConfirmDialog, Thumb, Field, ToastNotification } from './ModalKit';
 import StudentIdCardModal from './StudentIdCardModal';
+import { replacePhotoBackgroundWithRed, loadMediaPipeSelfieSegmentation } from '../../services/photoSegmenter';
 
 // Taksonomi kelas — "Tamat" mengikuti SD 6, dipakai sebagai tab tersendiri untuk siswa yang sudah lulus.
 const GRADES = ['TK', 'SD 1', 'SD 2', 'SD 3', 'SD 4', 'SD 5', 'SD 6', 'Tamat'];
@@ -277,17 +278,27 @@ export default function TeacherStudents() {
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
+  const [autoRedOnUpload, setAutoRedOnUpload] = useState(true);
+  const [isChangingSingleBg, setIsChangingSingleBg] = useState(false);
+
+  // ---- Batch Latar Merah Pas Foto AI State ----
+  const [batchAutoRedOpen, setBatchAutoRedOpen] = useState(false);
+  const [batchScope, setBatchScope] = useState('all'); // 'all' | 'TK' | 'SD 1' | 'SD 2' | ...
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0, studentName: '', successCount: 0, failCount: 0 });
+  const batchCancelledRef = React.useRef(false);
 
   const showToast = useCallback((message, type = 'success', title = '') => {
     setToast({ show: true, message, type, title });
   }, []);
 
-  const handleStudentPhotoUpload = useCallback(async (file) => {
+  const handleStudentPhotoUpload = useCallback(async (file, forceAutoRed = null) => {
     if (!file) return;
     setPhotoUploading(true);
     setPhotoError('');
     try {
-      const res = await uploadStudentPhoto(file);
+      const shouldUseAutoRed = forceAutoRed !== null ? forceAutoRed : autoRedOnUpload;
+      const res = await uploadStudentPhoto(file, { autoRed: shouldUseAutoRed });
       if (res.success && res.url) {
         setEditing((prev) => {
           if (!prev) return prev;
@@ -300,7 +311,13 @@ export default function TeacherStudents() {
             form: { ...prev.form, foto_siswa: res.url },
           };
         });
-        showToast('Pas foto siswa berhasil diproses (WebP 3:4) & diunggah!', 'success', 'Pas Foto');
+        showToast(
+          shouldUseAutoRed
+            ? 'Pas foto diproses AI (latar merah resmi) & tersimpan!'
+            : 'Pas foto siswa berhasil diproses (WebP 3:4) & diunggah!',
+          'success',
+          'Pas Foto Siswa'
+        );
       } else {
         setPhotoError(res.error || 'Gagal mengunggah foto.');
       }
@@ -309,7 +326,39 @@ export default function TeacherStudents() {
     } finally {
       setPhotoUploading(false);
     }
-  }, [showToast]);
+  }, [autoRedOnUpload, showToast]);
+
+  const handleSinglePhotoChangeToRed = async () => {
+    const currentPhoto = editing?.form?.foto_siswa;
+    if (!currentPhoto) return;
+    setIsChangingSingleBg(true);
+    setPhotoError('');
+    try {
+      showToast('Sedang memotong dan mengubah latar belakang foto ke merah studio (AI)...', 'info', 'Proses AI');
+      const redFile = await replacePhotoBackgroundWithRed(currentPhoto, { strict: true });
+      const res = await uploadStudentPhoto(redFile, { autoRed: false });
+      if (res.success && res.url) {
+        setEditing((prev) => {
+          if (!prev) return prev;
+          const oldUrl = prev.form?.foto_siswa;
+          if (oldUrl && oldUrl.includes('/uploads/img-') && oldUrl !== res.url) {
+            deleteUploadedImage(oldUrl).catch(console.warn);
+          }
+          return {
+            ...prev,
+            form: { ...prev.form, foto_siswa: res.url },
+          };
+        });
+        showToast('Latar belakang foto berhasil diubah ke merah resmi!', 'success', 'Selesai');
+      } else {
+        setPhotoError(res.error || 'Gagal mengunggah foto hasil AI.');
+      }
+    } catch (err) {
+      setPhotoError(err.message || 'Gagal memproses latar belakang foto.');
+    } finally {
+      setIsChangingSingleBg(false);
+    }
+  };
 
   // Listener Paste Global Keyboard (Ctrl + V) saat modal Tambah/Edit Siswa terbuka
   useEffect(() => {
@@ -407,6 +456,115 @@ export default function TeacherStudents() {
   };
   const removeItemLocal = (id) => setItems((prev) => (prev || []).filter((s) => String(s.id) !== String(id)));
   const addItemLocal = (item) => setItems((prev) => [...(prev || []), item]);
+
+  // Eksekusi Batch AI: Memproses dan mengganti latar belakang semua foto siswa menjadi merah pas foto
+  const handleStartBatchAutoRed = async () => {
+    const targetStudents = (items || []).filter((s) => {
+      const hasPhoto = s.foto_siswa && typeof s.foto_siswa === 'string' && s.foto_siswa.trim().length > 0;
+      if (!hasPhoto) return false;
+      if (batchScope === 'all') return true;
+      return s.kelas === batchScope;
+    });
+
+    if (targetStudents.length === 0) {
+      showToast(
+        batchScope === 'all'
+          ? 'Tidak ada siswa yang memiliki foto di sistem.'
+          : `Tidak ada siswa di kelas ${batchScope} yang memiliki foto.`,
+        'warning',
+        'Foto Tidak Ditemukan'
+      );
+      return;
+    }
+
+    batchCancelledRef.current = false;
+    setBatchRunning(true);
+    setBatchProgress({
+      current: 0,
+      total: targetStudents.length,
+      studentName: 'Menyiapkan modul AI...',
+      successCount: 0,
+      failCount: 0,
+    });
+
+    // Pemanasan (Warm-up) modul AI MediaPipe sebelum loop agar siswa pertama langsung berhasil
+    try {
+      await loadMediaPipeSelfieSegmentation();
+    } catch (e) {
+      console.warn('MediaPipe preheat notice:', e);
+    }
+
+    let successCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < targetStudents.length; i++) {
+      if (batchCancelledRef.current) break;
+      const student = targetStudents[i];
+      setBatchProgress((prev) => ({
+        ...prev,
+        current: i + 1,
+        studentName: student.nama_siswa || `ID ${student.id}`,
+      }));
+
+      try {
+        // 1. Ekstrak siluet AI & beri latar merah (strict: true agar jika gagal tidak menimpa foto asli)
+        const redFile = await replacePhotoBackgroundWithRed(student.foto_siswa, {
+          filename: `foto-${student.id || i}.webp`,
+          strict: true,
+        });
+
+        // 2. Upload file WebP baru ke Cloudflare R2
+        const uploadRes = await uploadStudentPhoto(redFile, { autoRed: false });
+        if (uploadRes.success && uploadRes.url) {
+          const oldUrl = student.foto_siswa;
+
+          // 3. Simpan perubahan URL foto ke database Cloudflare D1
+          const updateRes = await mutateRow({
+            action: 'update',
+            sheetName: 'Students',
+            id: student.id,
+            expectedUpdatedAt: student.updatedAt ?? versionOf(student.id) ?? null,
+            row: { foto_siswa: uploadRes.url },
+          });
+
+          if (updateRes.success) {
+            patchItemLocal(student.id, { foto_siswa: uploadRes.url, updatedAt: updateRes.updatedAt });
+            if (oldUrl && oldUrl.includes('/uploads/img-') && oldUrl !== uploadRes.url) {
+              deleteUploadedImage(oldUrl).catch(console.warn);
+            }
+            successCount++;
+          } else {
+            failCount++;
+          }
+        } else {
+          failCount++;
+        }
+      } catch (err) {
+        console.warn(`Gagal proses latar merah siswa ${student.nama_siswa}:`, err);
+        failCount++;
+      }
+
+      setBatchProgress((prev) => ({
+        ...prev,
+        successCount,
+        failCount,
+      }));
+
+      // Jeda kooperatif 120ms agar event loop browser & GPU memory bisa merender UI dan memproses koneksi gambar lain tanpa lag
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    setBatchRunning(false);
+    if (!batchCancelledRef.current) {
+      showToast(
+        `Berhasil memproses ${successCount} foto siswa menjadi latar merah pas foto resmi!${failCount > 0 ? ` (${failCount} gagal)` : ''}`,
+        'success',
+        'Batch Latar Merah Selesai'
+      );
+    } else {
+      showToast('Proses batch dihentikan oleh pengguna.', 'info', 'Dibatalkan');
+    }
+  };
 
   const hasStagedChanges = Object.keys(stagedEdits).length > 0 || stagedDeleteIds.length > 0;
 
@@ -898,6 +1056,19 @@ export default function TeacherStudents() {
             <CreditCard size={15} /> Cetak ID Card
           </button>
           <button
+            onClick={() => {
+              loadMediaPipeSelfieSegmentation().catch(console.warn);
+              setBatchAutoRedOpen(true);
+            }}
+            disabled={!items || !items.length || batchRunning}
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-3 rounded-2xl font-black text-[11px] sm:text-xs uppercase tracking-wider bg-rose-50 text-rose-800 border-2 border-rose-200 hover:border-rose-600 hover:bg-rose-100 active:scale-95 transition-all disabled:opacity-40"
+            title="Ubah Latar Belakang Foto Siswa Menjadi Merah Pas Foto Resmi (AI MediaPipe)"
+          >
+            <Sparkles size={15} className="text-rose-600" />
+            <span className="hidden sm:inline">Latar Merah (AI)</span>
+            <span className="sm:hidden">Latar Merah</span>
+          </button>
+          <button
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-3 rounded-2xl font-black text-[11px] sm:text-xs uppercase tracking-wider bg-white text-slate-600 border-2 border-slate-200 hover:border-slate-900 hover:text-slate-900 active:scale-95 transition-all disabled:opacity-40"
@@ -1234,13 +1405,41 @@ export default function TeacherStudents() {
                       {editing.form.foto_siswa && (
                         <button
                           type="button"
-                          onClick={handleStudentPhotoDelete}
-                          disabled={photoUploading || saving}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 font-black text-xs hover:bg-rose-100 transition-all active:scale-95"
+                          onClick={handleSinglePhotoChangeToRed}
+                          disabled={photoUploading || saving || isChangingSingleBg}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs border border-rose-200 transition-all active:scale-95 shadow-2xs"
+                          title="Ubah latar belakang foto siswa saat ini menjadi merah resmi secara instan menggunakan AI"
                         >
-                          <Trash2 size={13} /> Hapus Foto
+                          {isChangingSingleBg ? <Loader2 size={13} className="animate-spin text-rose-600" /> : <Sparkles size={13} className="text-rose-600" />}
+                          <span>Jadikan Latar Merah (AI)</span>
                         </button>
                       )}
+
+                      {editing.form.foto_siswa && (
+                        <button
+                          type="button"
+                          onClick={handleStudentPhotoDelete}
+                          disabled={photoUploading || saving || isChangingSingleBg}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-600 font-black text-xs hover:bg-rose-50 hover:text-rose-600 transition-all active:scale-95"
+                        >
+                          <Trash2 size={13} /> Hapus
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Toggle Otomatis Ganti Latar Belakang ke Merah Resmi AI saat upload/paste baru */}
+                    <div className="mt-2.5 flex items-center justify-center sm:justify-start">
+                      <label className="inline-flex items-center gap-2 cursor-pointer select-none text-[11px] font-bold text-slate-700 hover:text-slate-900 transition-colors">
+                        <input
+                          type="checkbox"
+                          checked={autoRedOnUpload}
+                          onChange={(e) => setAutoRedOnUpload(e.target.checked)}
+                          className="rounded text-rose-600 focus:ring-rose-500 w-3.5 h-3.5 cursor-pointer accent-rose-600"
+                        />
+                        <span className="flex items-center gap-1">
+                          <Sparkles size={11} className="text-rose-600" /> Otomatis ubah latar belakang ke merah resmi (AI) saat upload baru
+                        </span>
+                      </label>
                     </div>
                     {photoError && (
                       <p className="text-xs font-bold text-rose-600 mt-2 flex items-center justify-center sm:justify-start gap-1">
@@ -1869,6 +2068,168 @@ export default function TeacherStudents() {
         activeGrade={activeGrade}
         selectedStudents={(items || []).filter((s) => checkedIds.includes(s.id))}
       />
+
+      {/* Modal Batch Latar Merah Pas Foto Resmi Siswa (AI) */}
+      <AnimatePresence>
+        {batchAutoRedOpen && (
+          <Modal
+            title="Ubah Latar Belakang Foto Siswa ke Merah Resmi (AI)"
+            onClose={() => {
+              if (batchRunning) {
+                if (window.confirm('Proses batch sedang berjalan. Hentikan proses?')) {
+                  batchCancelledRef.current = true;
+                  setBatchAutoRedOpen(false);
+                }
+              } else {
+                setBatchAutoRedOpen(false);
+              }
+            }}
+          >
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-rose-100 text-rose-700 shrink-0">
+                  <Sparkles size={20} />
+                </div>
+                <div className="text-xs space-y-1">
+                  <p className="font-black text-rose-900 text-sm">Standar Pas Foto Resmi Merah Studio (#b91c1c)</p>
+                  <p className="text-rose-800 leading-relaxed">
+                    AI Google MediaPipe akan mendeteksi siluet tubuh siswa, memotong latar belakang yang berwarna-warni, dan menggantinya dengan latar belakang merah standar Dukcapil/Ijazah tanpa merusak kualitas foto.
+                  </p>
+                </div>
+              </div>
+
+              {!batchRunning ? (
+                <>
+                  <div className="space-y-3">
+                    <label className="text-xs font-black uppercase text-slate-500 tracking-wider">
+                      Pilih Lingkup Siswa yang Ingin Diproses:
+                    </label>
+
+                    {/* Pilihan 1: Seluruh Siswa Sekolah */}
+                    <button
+                      type="button"
+                      onClick={() => setBatchScope('all')}
+                      className={`w-full p-3.5 rounded-xl border-2 text-left transition-all flex items-center justify-between ${
+                        batchScope === 'all'
+                          ? 'border-rose-600 bg-rose-50 text-rose-900 shadow-sm ring-1 ring-rose-600'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <p className="font-black text-sm flex items-center gap-1.5">
+                          <Sparkles size={15} className="text-rose-600" />
+                          Semua Kelas (TK s.d. SD 6)
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Proses seluruh siswa sekolah dari TK sampai SD 6
+                        </p>
+                      </div>
+                      <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 shrink-0 ml-2">
+                        {(items || []).filter((s) => s.foto_siswa).length} / {(items || []).length} Foto
+                      </span>
+                    </button>
+
+                    {/* Pilihan 2: Pilih Kelas Tertentu (TK, SD 1, SD 2, SD 3, SD 4, SD 5, SD 6) */}
+                    <div>
+                      <p className="text-[11px] font-bold text-slate-500 mb-2">Atau pilih kelas tertentu saja:</p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {GRADES.filter((g) => g !== 'Tamat').map((grade) => {
+                          const countWithPhoto = (items || []).filter((s) => s.kelas === grade && s.foto_siswa).length;
+                          const countTotal = (items || []).filter((s) => s.kelas === grade).length;
+                          const isSelected = batchScope === grade;
+                          return (
+                            <button
+                              key={grade}
+                              type="button"
+                              onClick={() => setBatchScope(grade)}
+                              className={`p-2.5 rounded-xl border-2 text-center transition-all ${
+                                isSelected
+                                  ? 'border-rose-600 bg-rose-50 text-rose-900 font-black shadow-xs ring-1 ring-rose-600'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 font-bold'
+                              }`}
+                            >
+                              <div className="text-xs font-black">{grade}</div>
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                {countWithPhoto} / {countTotal} foto
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                    <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+                    <span>Foto baru akan otomatis disimpan ke database & Cloudflare R2 dalam format WebP 3:4.</span>
+                  </div>
+                </>
+              ) : (
+                <div className="py-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="text-slate-600">
+                      Memproses: <span className="text-rose-700">{batchProgress.studentName || 'Menyiapkan...'}</span>
+                    </span>
+                    <span className="text-rose-700">
+                      {batchProgress.current} / {batchProgress.total} ({Math.round((batchProgress.current / (batchProgress.total || 1)) * 100)}%)
+                    </span>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                    <div
+                      className="h-full bg-gradient-to-r from-rose-500 to-rose-700 transition-all duration-300 rounded-full"
+                      style={{ width: `${Math.round((batchProgress.current / (batchProgress.total || 1)) * 100)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-bold pt-1">
+                    <span className="text-emerald-700 flex items-center gap-1">
+                      <CheckCircle2 size={13} /> {batchProgress.successCount} berhasil
+                    </span>
+                    {batchProgress.failCount > 0 && (
+                      <span className="text-rose-600 flex items-center gap-1">
+                        <XCircle size={13} /> {batchProgress.failCount} gagal
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <ModalFooter>
+              {!batchRunning ? (
+                <div className="flex items-center justify-end gap-2 w-full">
+                  <button
+                    type="button"
+                    onClick={() => setBatchAutoRedOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition-all"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartBatchAutoRed}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 text-white font-black text-xs hover:bg-rose-700 active:scale-95 transition-all shadow-md shadow-rose-600/20"
+                  >
+                    <Sparkles size={14} /> Mulai Proses AI ({batchScope === 'all' ? 'Semua Kelas' : `Kelas ${batchScope}`})
+                  </button>
+                </div>
+              ) : (
+                <div className="flex justify-end w-full">
+                  <button
+                    type="button"
+                    onClick={() => { batchCancelledRef.current = true; }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 text-slate-700 hover:bg-rose-100 hover:text-rose-700 transition-all"
+                  >
+                    Hentikan Proses
+                  </button>
+                </div>
+              )}
+            </ModalFooter>
+          </Modal>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

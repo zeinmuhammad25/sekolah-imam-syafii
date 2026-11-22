@@ -1,3 +1,5 @@
+import { replacePhotoBackgroundWithRed } from './photoSegmenter';
+
 /**
  * Service API ke backend Cloudflare Pages Functions -> D1/R2 (bekas: Apps Script + Google Sheets).
  * Semua endpoint di bawah relatif (/api/*) karena Functions berjalan di domain yang sama
@@ -187,9 +189,20 @@ export const uploadImage = async (file) => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: dataUrl, filename: file.name || 'foto-siswa.png' }),
+      body: JSON.stringify({ imageBase64: dataUrl, filename: file.name || 'foto.png' }),
     });
-    return await res.json();
+
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (res.status === 401) {
+        return { success: false, error: 'Sesi login telah berakhir. Silakan login kembali.' };
+      }
+      return { success: false, error: `Server mengembalikan status ${res.status}: ${text.slice(0, 100) || 'Respons server kosong'}` };
+    }
+    return data;
   } catch (error) {
     console.error('uploadImage error:', error);
     return { success: false, error: String(error) };
@@ -250,14 +263,28 @@ export const cropAndCompressStudentPhoto = (file, targetWidth = 450, targetHeigh
   });
 };
 
-export const uploadStudentPhoto = async (file) => {
+export const uploadStudentPhoto = async (file, options = {}) => {
+  const { autoRed = true } = options;
   try {
     let processedFile = file;
-    try {
-      processedFile = await cropAndCompressStudentPhoto(file);
-    } catch (e) {
-      console.warn('Pas foto crop fallback:', e);
-      processedFile = file;
+    if (autoRed) {
+      try {
+        processedFile = await replacePhotoBackgroundWithRed(file);
+      } catch (e) {
+        console.warn('AI replacePhotoBackgroundWithRed fallback:', e);
+        try {
+          processedFile = await cropAndCompressStudentPhoto(file);
+        } catch {
+          processedFile = file;
+        }
+      }
+    } else {
+      try {
+        processedFile = await cropAndCompressStudentPhoto(file);
+      } catch (e) {
+        console.warn('Pas foto crop fallback:', e);
+        processedFile = file;
+      }
     }
 
     const dataUrl = await new Promise((resolve, reject) => {
@@ -271,9 +298,20 @@ export const uploadStudentPhoto = async (file) => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: dataUrl, filename: file.name || 'foto-siswa.png' }),
+      body: JSON.stringify({ imageBase64: dataUrl, filename: file.name || 'foto.png' }),
     });
-    return await res.json();
+
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (res.status === 401) {
+        return { success: false, error: 'Sesi login telah berakhir. Silakan login kembali.' };
+      }
+      return { success: false, error: `Server mengembalikan status ${res.status}: ${text.slice(0, 100) || 'Respons server kosong'}` };
+    }
+    return data;
   } catch (error) {
     console.error('uploadStudentPhoto error:', error);
     return { success: false, error: String(error) };

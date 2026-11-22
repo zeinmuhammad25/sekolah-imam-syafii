@@ -407,7 +407,7 @@ export function getSdCardBackgroundDataUrl() {
   pillGrad.addColorStop(1, '#b45309');
   ctx.fillStyle = pillGrad;
   ctx.beginPath();
-  ctx.roundRect(30, 846, w - 60, 42, 8);
+  ctx.roundRect(30, 850, w - 60, 38, 8);
   ctx.fill();
 
   // Outline tipis aksen kilau emas
@@ -584,9 +584,9 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
 
   // 2. Logo Bulat Sekolah di Bagian Atas (Diberi jarak aman dari lubang gantungan atas)
   const logoData = await fetchImageAsDataUrl(cfg.logo);
-  const logoSize = isTk ? 13.5 : 12.8;
+  const logoSize = isTk ? 12.0 : 11.5;
   const logoX = ox + (CARD_WIDTH - logoSize) / 2;
-  const logoY = oy + 7.5;
+  const logoY = oy + 4.8;
   if (logoData) {
     try {
       doc.addImage(logoData, 'PNG', logoX, logoY, logoSize, logoSize);
@@ -600,28 +600,28 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   if (isTk) {
     // TK: KARTU PELAJAR Kuning Emas, TK QUR'AN Putih
     doc.setTextColor(202, 138, 4); // Golden Amber #ca8a04
-    doc.setFontSize(8.2);
-    doc.text('KARTU PELAJAR', ox + CARD_WIDTH / 2, oy + 23.5, { align: 'center' });
+    doc.setFontSize(7.8);
+    doc.text('KARTU PELAJAR', ox + CARD_WIDTH / 2, oy + 19.8, { align: 'center' });
 
     doc.setTextColor(255, 255, 255); // Putih Bersih
-    doc.setFontSize(7.6);
-    doc.text('TK QUR\'AN IMAM SYAFI\'I', ox + CARD_WIDTH / 2, oy + 27.8, { align: 'center' });
+    doc.setFontSize(7.2);
+    doc.text('TK QUR\'AN IMAM SYAFI\'I', ox + CARD_WIDTH / 2, oy + 23.6, { align: 'center' });
   } else {
     // SD: KARTU PELAJAR Putih, SD ISLAM Kuning Emas
     doc.setTextColor(255, 255, 255); // Putih Bersih
-    doc.setFontSize(8.2);
-    doc.text('KARTU PELAJAR', ox + CARD_WIDTH / 2, oy + 23.5, { align: 'center' });
+    doc.setFontSize(7.8);
+    doc.text('KARTU PELAJAR', ox + CARD_WIDTH / 2, oy + 19.8, { align: 'center' });
 
     doc.setTextColor(251, 191, 36); // Emas Terang #fbbf24
-    doc.setFontSize(7.6);
-    doc.text('SD ISLAM IMAM SYAFI\'I', ox + CARD_WIDTH / 2, oy + 27.8, { align: 'center' });
+    doc.setFontSize(7.2);
+    doc.text('SD ISLAM IMAM SYAFI\'I', ox + CARD_WIDTH / 2, oy + 23.6, { align: 'center' });
   }
 
   // 4. Pas Foto Siswa Bulat (Circular Photo Frame)
-  const photoSize = 23.0; // Diameter 23.0 mm (Proporsional untuk 60x90 mm)
-  const photoRadius = photoSize / 2;
+  const photoSize = 21.0; // Diameter 21.0 mm (Proporsional untuk 60x90 mm, memberi ruang padding lapang atas-bawah)
+  const photoRadius = photoSize / 2; // 10.5 mm
   const photoCenterX = ox + CARD_WIDTH / 2;
-  const photoCenterY = oy + 40.5; // Sedikit dinaikkan agar ruang bawah lapang
+  const photoCenterY = oy + 37.6; // Pusat lingkaran foto yang seimbang & lega dari nama sekolah & identitas
   const photoX = photoCenterX - photoRadius;
   const photoY = photoCenterY - photoRadius;
 
@@ -639,7 +639,7 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   if (isTk) {
     // TK: Ring Hijau Tua & Aksen Putih
     doc.setDrawColor(21, 128, 61); // Grass Dark Green
-    doc.setLineWidth(1.1);
+    doc.setLineWidth(1.0);
     doc.circle(photoCenterX, photoCenterY, photoRadius + 0.5, 'S');
 
     doc.setDrawColor(255, 255, 255);
@@ -648,7 +648,7 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   } else {
     // SD: Double Ring Emas Megah
     doc.setDrawColor(217, 119, 6); // Warm Gold
-    doc.setLineWidth(1.1);
+    doc.setLineWidth(1.0);
     doc.circle(photoCenterX, photoCenterY, photoRadius + 0.6, 'S');
 
     doc.setDrawColor(251, 191, 36); // Bright Gold
@@ -663,52 +663,92 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   if (isTk) {
     // TK di foto asli: NAMA : [NAMA SISWA]
     doc.setTextColor(6, 78, 59); // Forest Dark Green
-    let nameSize = 7.2;
-    if (studentName.length > 24) nameSize = 5.8;
-    else if (studentName.length > 18) nameSize = 6.4;
+    let nameSize = 7.0;
+    if (studentName.length > 24) nameSize = 5.6;
+    else if (studentName.length > 18) nameSize = 6.2;
     doc.setFontSize(nameSize);
 
-    // Diletakkan rapi di tengah / sedikit indent
-    doc.text(`NAMA  :  ${studentName}`, ox + CARD_WIDTH / 2, oy + 56.5, {
-      align: 'center',
-      maxWidth: CARD_WIDTH - 8,
-    });
+    const tkLines = doc.splitTextToSize(`NAMA  :  ${studentName}`, CARD_WIDTH - 8);
+    if (tkLines.length <= 1) {
+      doc.text(tkLines[0], ox + CARD_WIDTH / 2, oy + 53.0, { align: 'center' });
+    } else {
+      doc.text(tkLines[0], ox + CARD_WIDTH / 2, oy + 51.8, { align: 'center' });
+      doc.text(tkLines[1], ox + CARD_WIDTH / 2, oy + 54.4, { align: 'center' });
+    }
   } else {
     // SD di foto asli:
     // NAMA : [NAMA SISWA]
     // NISN : [NISN SISWA]
     doc.setTextColor(255, 255, 255); // Putih Bersih
-    let nameSize = 6.8;
-    if (studentName.length > 24) nameSize = 5.5;
-    else if (studentName.length > 18) nameSize = 6.2;
-
     const dataLeftX = ox + 9.5;
-    doc.setFontSize(nameSize);
-    doc.text('NAMA', dataLeftX, oy + 55.5);
-    doc.text(':', dataLeftX + 10.5, oy + 55.5);
-    doc.text(studentName, dataLeftX + 12.5, oy + 55.5, { maxWidth: 36 });
-
+    const colonLeftX = dataLeftX + 9.5;
+    const valueLeftX = dataLeftX + 11.5;
     const nisnVal = student.nisn || student.nis || student.id || '-';
-    doc.setFontSize(6.8);
-    doc.text('NISN', dataLeftX, oy + 59.5);
-    doc.text(':', dataLeftX + 10.5, oy + 59.5);
-    doc.text(String(nisnVal), dataLeftX + 12.5, oy + 59.5);
+
+    let nameSize = 6.6;
+    if (studentName.length > 28) nameSize = 5.2;
+    else if (studentName.length > 20) nameSize = 5.8;
+
+    doc.setFontSize(nameSize);
+    let nameLines = doc.splitTextToSize(studentName, 36);
+
+    // Jika nama sangat panjang sehingga > 2 baris, perkecil font agar muat maksimal 2 baris
+    if (nameLines.length > 2) {
+      nameSize = 4.8;
+      doc.setFontSize(nameSize);
+      nameLines = doc.splitTextToSize(studentName, 36);
+      if (nameLines.length > 2) {
+        nameLines = nameLines.slice(0, 2);
+      }
+    }
+
+    if (nameLines.length === 1) {
+      // 1 Baris Nama (Pendek / Standar)
+      const nameY = oy + 52.8;
+      const nisnY = oy + 56.6;
+
+      doc.setFontSize(nameSize);
+      doc.text('NAMA', dataLeftX, nameY);
+      doc.text(':', colonLeftX, nameY);
+      doc.text(nameLines[0], valueLeftX, nameY);
+
+      doc.setFontSize(6.5);
+      doc.text('NISN', dataLeftX, nisnY);
+      doc.text(':', colonLeftX, nisnY);
+      doc.text(String(nisnVal), valueLeftX, nisnY);
+    } else {
+      // 2 Baris Nama (Panjang): Baris 1 & 2 terpisah jelas, NISN bergeser ke bawah tanpa bertabrakan
+      const line1Y = oy + 51.3;
+      const line2Y = oy + 54.0;
+      const nisnY = oy + 57.6;
+
+      doc.setFontSize(nameSize);
+      doc.text('NAMA', dataLeftX, line1Y);
+      doc.text(':', colonLeftX, line1Y);
+      doc.text(nameLines[0], valueLeftX, line1Y);
+      doc.text(nameLines[1], valueLeftX, line2Y);
+
+      doc.setFontSize(6.3);
+      doc.text('NISN', dataLeftX, nisnY);
+      doc.text(':', colonLeftX, nisnY);
+      doc.text(String(nisnVal), valueLeftX, nisnY);
+    }
   }
 
-  // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Ukuran 19.5 mm)
-  const qrBoxSize = 22.0; // mm (Persegi Simetris 22 x 22 mm)
+  // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Ukuran 17.4 mm)
+  const qrBoxSize = 20.2; // mm
   const qrBoxX = ox + (CARD_WIDTH - qrBoxSize) / 2;
-  // SD di oy + 62.0 (jarak 2.5 mm dari NISN); TK di oy + 60.5
-  const qrBoxY = isTk ? (oy + 60.5) : (oy + 62.0); // mm
+  // SD di oy + 61.2 (jarak lega dari NISN); TK di oy + 59.2
+  const qrBoxY = isTk ? (oy + 59.2) : (oy + 61.2); // mm
 
   // Kotak Putih Bersih Simetris dengan sudut rounded halus
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(255, 255, 255);
   doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 2.5, 2.5, 'F');
 
-  // Gambar QR Code (Ukuran 19.5 mm, titik tebal Level H, Quiet Zone lega di ke-4 sisi)
+  // Gambar QR Code (Ukuran 17.4 mm, titik tebal Level H, Quiet Zone lega di ke-4 sisi)
   const qrDataUrl = await generateStudentQrCode(student);
-  const qrSize = 19.2; // mm (Ultra-Durable & Anti-Gores)
+  const qrSize = 17.4; // mm (Ultra-Durable & Anti-Gores)
   const qrX = ox + (CARD_WIDTH - qrSize) / 2;
   const qrY = qrBoxY + (qrBoxSize - qrSize) / 2;
   if (qrDataUrl) {
@@ -724,12 +764,12 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   if (isTk) {
     doc.setTextColor(255, 255, 255); // Putih Bersih di atas gelombang hijau rumput TK
     doc.setFontSize(5.2);
-    doc.text('SCAN UNTUK ABSENSI', ox + CARD_WIDTH / 2, oy + 87.2, { align: 'center' });
+    doc.text('SCAN UNTUK ABSENSI', ox + CARD_WIDTH / 2, oy + 86.8, { align: 'center' });
   } else {
-    // SD: Teks Hijau Tua Pekat tepat di dalam bar pita emas mendatar (Plek ketiplek preview modal)
+    // SD: Teks Hijau Tua Pekat tepat di tengah bar pita emas mendatar
     doc.setTextColor(2, 44, 34); // Forest Dark Green #022c22
     doc.setFontSize(5.2);
-    doc.text('SCAN UNTUK ABSENSI', ox + CARD_WIDTH / 2, oy + 87.2, { align: 'center' });
+    doc.text('SCAN UNTUK ABSENSI', ox + CARD_WIDTH / 2, oy + 87.4, { align: 'center' });
   }
 }
 

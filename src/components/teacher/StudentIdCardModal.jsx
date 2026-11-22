@@ -236,7 +236,7 @@ export default function StudentIdCardModal({
                       <div className="flex items-start">
                         <span className="w-12 shrink-0">NAMA</span>
                         <span className="mx-1">:</span>
-                        <span className="uppercase line-clamp-1 flex-grow">
+                        <span className="uppercase line-clamp-2 leading-tight flex-grow">
                           {currentStudent.nama_siswa || 'NAMA SISWA'}
                         </span>
                       </div>
@@ -342,7 +342,7 @@ export default function StudentIdCardModal({
                     </div>
 
                     {/* Data Nama Siswa TK */}
-                    <div className="mt-2.5 px-4 w-full text-center text-[#064e3b] font-black text-[11px] leading-tight uppercase line-clamp-1">
+                    <div className="mt-2.5 px-4 w-full text-center text-[#064e3b] font-black text-[11px] leading-tight uppercase line-clamp-2">
                       NAMA : {currentStudent.nama_siswa || 'MUHAMMAD ALFATIH'}
                     </div>
                   </div>
