@@ -82,7 +82,11 @@ export default function TeacherSoal() {
   const writeSeqRef = useRef(0);
   const lastVersionRef = useRef(null);
   const editingRef = useRef(null);
+  const reorderModeRef = useRef(false);
+  const questionModalOpenRef = useRef(false);
   useEffect(() => { editingRef.current = editingQuestion; }, [editingQuestion]);
+  useEffect(() => { reorderModeRef.current = reorderMode; }, [reorderMode]);
+  useEffect(() => { questionModalOpenRef.current = isQuestionModalOpen; }, [isQuestionModalOpen]);
 
   // Toast auto-dismiss
   useEffect(() => {
@@ -93,13 +97,13 @@ export default function TeacherSoal() {
 
   // 1. Load Data dari Server (Master Mapel, Folder Soal, dan Butir Soal)
   const loadAllData = async (showSilently = false) => {
-    if (showSilently && savingRef.current) return;
+    if (showSilently && (savingRef.current || reorderModeRef.current || questionModalOpenRef.current)) return;
     const seq = writeSeqRef.current;
     if (!showSilently) setIsSyncing(true);
 
     try {
       const data = await fetchSchoolData();
-      if (showSilently && (seq !== writeSeqRef.current || savingRef.current)) return;
+      if (showSilently && (seq !== writeSeqRef.current || savingRef.current || reorderModeRef.current || questionModalOpenRef.current)) return;
       if (showSilently && data && data._version != null && data._version === lastVersionRef.current) return;
       if (data && data._version != null) lastVersionRef.current = data._version;
 
@@ -207,6 +211,11 @@ export default function TeacherSoal() {
     }
   }, [activeExamFolder, subjectFolders]);
 
+  // Reset mode atur urutan hanya saat pindah kelas (bukan saat auto-sync folder dari guru lain)
+  useEffect(() => {
+    setReorderMode(false);
+  }, [activeGrade]);
+
   // Otomatis pilih mapel saat pertama kali dimuat, saat data server tiba, atau saat ganti tab jenjang
   useEffect(() => {
     if (currentClassSubjects.length > 0) {
@@ -226,7 +235,6 @@ export default function TeacherSoal() {
     } else {
       setActiveExamFolder(null);
     }
-    setReorderMode(false);
   }, [activeGrade, currentClassSubjects, subjectFolders]);
 
   // Menentukan subject aktif dan folder aktif saat ini
@@ -362,11 +370,18 @@ export default function TeacherSoal() {
 
   // Buka Modal Edit Soal
   const handleOpenEditQuestion = (q) => {
+    const rawCorrect = String(q.correctAnswer || 'a').toLowerCase();
+    const rawOpts = q.options || { a: '', b: '', c: '', d: '' };
     setEditingQuestion(q);
     setQuestionForm({
       text: q.text || '',
-      options: q.options || { a: '', b: '', c: '', d: '' },
-      correctAnswer: String(q.correctAnswer || 'a').toLowerCase(),
+      options: {
+        a: rawOpts.a || '',
+        b: rawOpts.b || '',
+        c: rawOpts.c || '',
+        d: rawOpts.d === '-' && rawCorrect !== 'd' ? '' : (rawOpts.d || ''),
+      },
+      correctAnswer: rawCorrect,
       type: q.type || 'pg',
     });
     setIsQuestionModalOpen(true);
@@ -376,6 +391,7 @@ export default function TeacherSoal() {
   const handleDuplicateQuestion = async (q) => {
     if (savingRef.current) return;
     savingRef.current = true;
+    writeSeqRef.current += 1;
     setIsSyncing(true);
 
     try {
@@ -435,6 +451,7 @@ export default function TeacherSoal() {
 
     if (savingRef.current) return;
     savingRef.current = true;
+    writeSeqRef.current += 1;
     setIsSyncing(true);
 
     try {
@@ -450,6 +467,33 @@ export default function TeacherSoal() {
       const wasEdit = !!editingQuestion;
       const isEssay = (questionForm.type || 'pg') === 'essay';
       const opts = questionForm.options || { a: '', b: '', c: '', d: '' };
+      const normalizedKey = String(questionForm.correctAnswer || 'a').toLowerCase();
+
+      if (!isEssay) {
+        const hasA = Boolean(String(opts.a || '').trim());
+        const hasB = Boolean(String(opts.b || '').trim());
+        const hasC = Boolean(String(opts.c || '').trim());
+        if (!hasA || !hasB || !hasC) {
+          setNotify({
+            type: 'error',
+            title: 'Pilihan Belum Lengkap',
+            message: 'Pilihan A, B, dan C wajib diisi. Pilihan D bersifat opsional (boleh dikosongkan).',
+          });
+          savingRef.current = false;
+          setIsSyncing(false);
+          return;
+        }
+        if (!String(opts[normalizedKey] || '').trim()) {
+          setNotify({
+            type: 'error',
+            title: 'Kunci Jawaban Kosong',
+            message: `Pilihan ${normalizedKey.toUpperCase()} dipilih sebagai kunci jawaban, tetapi teks pilihannya masih kosong.`,
+          });
+          savingRef.current = false;
+          setIsSyncing(false);
+          return;
+        }
+      }
 
       const row = {
         folderId: physicalFolderId,
@@ -458,7 +502,7 @@ export default function TeacherSoal() {
         optionB: isEssay ? '' : opts.b.trim(),
         optionC: isEssay ? '' : opts.c.trim(),
         optionD: isEssay ? '' : opts.d.trim(),
-        correctAnswer: isEssay ? '' : String(questionForm.correctAnswer || 'a').toLowerCase(),
+        correctAnswer: isEssay ? '' : normalizedKey,
         type: questionForm.type || 'pg',
       };
 
@@ -507,6 +551,7 @@ export default function TeacherSoal() {
   const executeDeleteQuestion = async (qId) => {
     if (!qId || savingRef.current) return;
     savingRef.current = true;
+    writeSeqRef.current += 1;
     setDeletingQuestion(true);
     setIsSyncing(true);
 
@@ -552,6 +597,7 @@ export default function TeacherSoal() {
   const saveOrder = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
+    writeSeqRef.current += 1;
     setIsSyncing(true);
 
     try {
@@ -587,10 +633,14 @@ export default function TeacherSoal() {
   // Menjaga struktur halaman tetap terisolasi dengan penomoran independen per mapel
   // ==========================================
 
-  // Helper: Ambil logo sekolah
+  // Helper: Ambil logo sekolah sesuai jenjang (TK / SD)
   const fetchLogoBase64 = async () => {
+    const primaryUrl = activeGrade === 'TK' ? '/avatars/logo-tk.png' : '/avatars/logo.png';
     try {
-      const res = await fetch('/avatars/logo.png');
+      let res = await fetch(primaryUrl);
+      if (!res.ok && primaryUrl !== '/avatars/logo.png') {
+        res = await fetch('/avatars/logo.png');
+      }
       if (!res.ok) return null;
       const blob = await res.blob();
       return await new Promise((resolve) => {
@@ -645,23 +695,32 @@ export default function TeacherSoal() {
     // Kotak Identitas & Nilai
     const nilaiW = 32;
     const idBoxW = contentW - nilaiW - 3;
-    const idBoxH = 22;
+    const colL = margin + 4;
+    const colR = margin + idBoxW / 2 + 2;
+    const rEnd = margin + idBoxW - 4;
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+    const mapelLabelW = doc.getTextWidth("Mata Pelajaran: ");
+    const mapelMaxW = Math.max(40, rEnd - (colL + mapelLabelW));
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+    const mapelLines = doc.splitTextToSize(String(subjectTitle || '-'), mapelMaxW);
+    const idBoxH = 22 + Math.max(0, mapelLines.length - 1) * 4.5;
+
     doc.setDrawColor(150); doc.setLineWidth(0.3);
     doc.rect(margin, currentY, idBoxW, idBoxH);
     doc.rect(PAGE_W - margin - nilaiW, currentY, nilaiW, idBoxH);
     doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90);
     doc.text("NILAI", PAGE_W - margin - nilaiW / 2, currentY + 5, { align: "center" });
 
-    const colL = margin + 4;
-    const colR = margin + idBoxW / 2 + 2;
-    const rEnd = margin + idBoxW - 4;
     const field = (label, x, yy, endX, val) => {
       doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(40);
       doc.text(label + ":", x, yy);
       const lw = doc.getTextWidth(label + ": ");
       if (val) {
         doc.setFont("helvetica", "normal"); doc.setTextColor(30);
-        doc.text(String(val), x + lw, yy);
+        const maxValW = Math.max(20, endX - (x + lw));
+        const valLines = doc.splitTextToSize(String(val), maxValW);
+        doc.text(valLines, x + lw, yy);
       } else {
         doc.setDrawColor(175); doc.setLineWidth(0.2); doc.line(x + lw, yy + 0.8, endX, yy + 0.8);
       }
@@ -670,9 +729,9 @@ export default function TeacherSoal() {
     let fy = currentY + 5.5;
     field("Nama", colL, fy, colR - 4); field("Hari/Tgl", colR, fy, rEnd);
     fy += 5.5;
-    field("Kelas", colL, fy, colR - 4, grade); field("Mata Pelajaran", colR, fy, rEnd, subjectTitle);
+    field("Kelas", colL, fy, colR - 4, grade); field("Waktu", colR, fy, rEnd);
     fy += 5.5;
-    field("No. Absen", colL, fy, colR - 4); field("Waktu", colR, fy, rEnd);
+    field("Mata Pelajaran", colL, fy, rEnd, subjectTitle);
 
     currentY += idBoxH + 8;
 
@@ -688,24 +747,37 @@ export default function TeacherSoal() {
 
       doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
       pgQuestions.forEach((q, idx) => {
-        if (currentY > 260) { doc.addPage(); currentY = 20; }
         const lines = doc.splitTextToSize(`${idx + 1}. ${q.text}`, contentW);
+        const validOpts = ['a', 'b', 'c', 'd']
+          .map((k) => ({ key: k, val: String(q.options?.[k] || '').trim() }))
+          .filter((o) => o.val && o.val !== '-')
+          .map((o) => `${o.key}. ${o.val}`);
+
+        const optRows = [];
+        for (let i = 0; i < validOpts.length; i += 2) {
+          const leftLines = doc.splitTextToSize(validOpts[i], 80);
+          const rightLines = validOpts[i + 1] ? doc.splitTextToSize(validOpts[i + 1], 80) : [];
+          optRows.push({ leftLines, rightLines, rowLines: Math.max(leftLines.length, rightLines.length, 1) });
+        }
+
+        const totalOptHeight = optRows.reduce((acc, r) => acc + r.rowLines * 5, 0);
+        const estimatedHeight = (lines.length * 5) + 1 + totalOptHeight + 3;
+        if (currentY + estimatedHeight > 275) {
+          doc.addPage();
+          currentY = 20;
+        }
+
         doc.text(lines, margin, currentY);
         currentY += (lines.length * 5) + 1;
 
-        const opts = [
-          `a. ${q.options?.a || '-'}`,
-          `b. ${q.options?.b || '-'}`,
-          `c. ${q.options?.c || '-'}`,
-          `d. ${q.options?.d || '-'}`,
-        ];
-
-        doc.text(opts[0], margin + 5, currentY);
-        doc.text(opts[1], margin + 90, currentY);
-        currentY += 5;
-        doc.text(opts[2], margin + 5, currentY);
-        doc.text(opts[3], margin + 90, currentY);
-        currentY += 8;
+        optRows.forEach(({ leftLines, rightLines, rowLines }) => {
+          doc.text(leftLines, margin + 5, currentY);
+          if (rightLines.length > 0) {
+            doc.text(rightLines, margin + 90, currentY);
+          }
+          currentY += rowLines * 5;
+        });
+        currentY += 3;
       });
     }
 
@@ -1464,13 +1536,19 @@ export default function TeacherSoal() {
                 {/* Form Opsi Pilihan Ganda */}
                 {questionForm.type === 'pg' ? (
                   <div className="space-y-3">
-                    <label className="block text-xs font-black text-slate-700 uppercase tracking-wider">
-                      Pilihan Jawaban & Kunci
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-black text-slate-700 uppercase tracking-wider">
+                        Pilihan Jawaban & Kunci
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Pilihan D opsional — kosongkan jika hanya 3 pilihan (A–C)
+                      </span>
+                    </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {['a', 'b', 'c', 'd'].map((k) => {
                         const isCorrect = String(questionForm.correctAnswer || '').toLowerCase() === k;
+                        const isOptionalD = k === 'd';
                         return (
                           <div
                             key={k}
@@ -1496,7 +1574,7 @@ export default function TeacherSoal() {
                                   {k}
                                 </span>
                                 <span className={`text-xs font-bold transition-colors ${isCorrect ? 'text-emerald-800' : 'text-slate-600 group-hover:text-slate-900'}`}>
-                                  Pilihan {k.toUpperCase()}
+                                  Pilihan {k.toUpperCase()} {isOptionalD ? '(Opsional)' : ''}
                                 </span>
                               </div>
                               <span
@@ -1511,7 +1589,7 @@ export default function TeacherSoal() {
                             </div>
                             <input
                               type="text"
-                              placeholder={`Isi pilihan ${k.toUpperCase()}`}
+                              placeholder={isOptionalD ? 'Opsional — kosongkan jika hanya A–C' : `Isi pilihan ${k.toUpperCase()}`}
                               value={questionForm.options[k] || ''}
                               onChange={(e) => setQuestionForm((f) => ({
                                 ...f,

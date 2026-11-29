@@ -92,7 +92,7 @@ export default function StudentIdCardModal({
     try {
       setGeneratingPdf(true);
       setPdfProgress(`Memproses ${batchList.length} kartu siswa ke format A4 (9 kartu/lembar)...`);
-      await generateBatchA4Pdf(batchList, label, isTk);
+      await generateBatchA4Pdf(batchList, label, themeMode === 'auto' ? null : isTk);
     } catch (err) {
       alert('Gagal membuat PDF Massal: ' + err.message);
     } finally {
@@ -341,9 +341,16 @@ export default function StudentIdCardModal({
                       </div>
                     </div>
 
-                    {/* Data Nama Siswa TK */}
-                    <div className="mt-2.5 px-4 w-full text-center text-[#064e3b] font-black text-[11px] leading-tight uppercase line-clamp-2">
-                      NAMA : {currentStudent.nama_siswa || 'MUHAMMAD ALFATIH'}
+                    {/* Data Nama & NISN Siswa TK */}
+                    <div className="mt-2 px-4 w-full text-center text-[#064e3b] font-black leading-tight">
+                      <div className="text-[10.5px] uppercase line-clamp-2">
+                        NAMA : {currentStudent.nama_siswa || 'MUHAMMAD ALFATIH'}
+                      </div>
+                      {String(currentStudent.nisn || '').trim() && String(currentStudent.nisn || '').trim() !== '-' && (
+                        <div className="text-[10px] font-mono mt-0.5 tracking-wide">
+                          NISN : {String(currentStudent.nisn).trim()}
+                        </div>
+                      )}
                     </div>
                   </div>
 

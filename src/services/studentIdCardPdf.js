@@ -658,22 +658,41 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
 
   // 5. Data Identitas Siswa
   const studentName = String(student.nama_siswa || 'NAMA SISWA').toUpperCase();
+  const rawTkNisn = String(student.nisn || '').trim();
+  const hasTkNisn = Boolean(rawTkNisn && rawTkNisn !== '-');
   doc.setFont('helvetica', 'bold');
 
   if (isTk) {
-    // TK di foto asli: NAMA : [NAMA SISWA]
+    // TK: NAMA : [NAMA SISWA] dan baris NISN : [NISN] hanya jika siswa memiliki NISN
     doc.setTextColor(6, 78, 59); // Forest Dark Green
     let nameSize = 7.0;
     if (studentName.length > 24) nameSize = 5.6;
     else if (studentName.length > 18) nameSize = 6.2;
     doc.setFontSize(nameSize);
 
-    const tkLines = doc.splitTextToSize(`NAMA  :  ${studentName}`, CARD_WIDTH - 8);
+    let tkLines = doc.splitTextToSize(`NAMA : ${studentName}`, CARD_WIDTH - 8);
+    if (tkLines.length > 2) {
+      nameSize = 5.0;
+      doc.setFontSize(nameSize);
+      tkLines = doc.splitTextToSize(`NAMA : ${studentName}`, CARD_WIDTH - 8).slice(0, 2);
+    }
+
     if (tkLines.length <= 1) {
-      doc.text(tkLines[0], ox + CARD_WIDTH / 2, oy + 53.0, { align: 'center' });
+      const nameY = hasTkNisn ? oy + 53.0 : oy + 53.6;
+      doc.text(tkLines[0], ox + CARD_WIDTH / 2, nameY, { align: 'center' });
+      if (hasTkNisn) {
+        doc.setFontSize(6.5);
+        doc.text(`NISN : ${rawTkNisn}`, ox + CARD_WIDTH / 2, oy + 56.8, { align: 'center' });
+      }
     } else {
-      doc.text(tkLines[0], ox + CARD_WIDTH / 2, oy + 51.8, { align: 'center' });
-      doc.text(tkLines[1], ox + CARD_WIDTH / 2, oy + 54.4, { align: 'center' });
+      const line1Y = hasTkNisn ? oy + 51.5 : oy + 52.0;
+      const line2Y = hasTkNisn ? oy + 54.2 : oy + 54.8;
+      doc.text(tkLines[0], ox + CARD_WIDTH / 2, line1Y, { align: 'center' });
+      doc.text(tkLines[1], ox + CARD_WIDTH / 2, line2Y, { align: 'center' });
+      if (hasTkNisn) {
+        doc.setFontSize(6.3);
+        doc.text(`NISN : ${rawTkNisn}`, ox + CARD_WIDTH / 2, oy + 57.8, { align: 'center' });
+      }
     }
   } else {
     // SD di foto asli:
@@ -738,8 +757,8 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
   // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Ukuran 17.4 mm)
   const qrBoxSize = 20.2; // mm
   const qrBoxX = ox + (CARD_WIDTH - qrBoxSize) / 2;
-  // SD di oy + 61.2 (jarak lega dari NISN); TK di oy + 59.2
-  const qrBoxY = isTk ? (oy + 59.2) : (oy + 61.2); // mm
+  // SD di oy + 61.2 (jarak lega dari NISN); TK di oy + 61.2 jika ada NISN, oy + 59.2 jika hanya nama
+  const qrBoxY = isTk ? (hasTkNisn ? oy + 61.2 : oy + 59.2) : (oy + 61.2); // mm
 
   // Kotak Putih Bersih Simetris dengan sudut rounded halus
   doc.setFillColor(255, 255, 255);
