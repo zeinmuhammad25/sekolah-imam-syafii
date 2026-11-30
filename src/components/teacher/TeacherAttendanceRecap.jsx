@@ -496,6 +496,7 @@ export default function TeacherAttendanceRecap() {
         unit: getTeacherUnit(t.name),
         tepatWaktu: 0,
         terlambat: 0,
+        lateMinutes: 0,
         izinSakit: 0,
         alpha: 0,
       });
@@ -510,14 +511,19 @@ export default function TeacherAttendanceRecap() {
           unit: getTeacherUnit(a.teacher_name),
           tepatWaktu: 0,
           terlambat: 0,
+          lateMinutes: 0,
           izinSakit: 0,
           alpha: 0,
         };
         map.set(a.teacher_id, entry);
       }
       if (a.status === 'hadir') {
-        if (a.check_in_status === 'terlambat') entry.terlambat += 1;
-        else entry.tepatWaktu += 1;
+        if (a.check_in_status === 'terlambat') {
+          entry.terlambat += 1;
+          entry.lateMinutes += Number(a.late_minutes) || 0;
+        } else {
+          entry.tepatWaktu += 1;
+        }
       } else if (['izin', 'sakit', 'dinas'].includes(a.status)) {
         entry.izinSakit += 1;
       } else if (a.status === 'alpha') {
@@ -1355,11 +1361,16 @@ export default function TeacherAttendanceRecap() {
                         </span>
                         <span className="font-black text-slate-900">{t.tepatWaktu} ({pct(t.tepatWaktu)}%)</span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 text-slate-600">
                           <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Terlambat
                         </span>
-                        <span className="font-black text-slate-900">{t.terlambat} ({pct(t.terlambat)}%)</span>
+                        <span className="font-black text-slate-900 text-right">
+                          {t.terlambat} ({pct(t.terlambat)}%)
+                          {t.lateMinutes > 0 && (
+                            <span className="ml-1 text-[10px] font-bold text-rose-600">• {t.lateMinutes}m</span>
+                          )}
+                        </span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1.5 text-slate-600">

@@ -422,7 +422,8 @@ export function exportTeacherPieChartsPdf({
 
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text(`${val} (${pct}%)`, x + cardW - 4, legY, { align: 'right' });
+      const lateSuffix = cat.key === 'terlambat' && Number(t.lateMinutes) > 0 ? ` • ${t.lateMinutes}m` : '';
+      doc.text(`${val} (${pct}%)${lateSuffix}`, x + cardW - 4, legY, { align: 'right' });
 
       legY += 7.2;
     });
