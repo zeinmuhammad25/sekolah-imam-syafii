@@ -253,17 +253,17 @@ export async function fetchCircularImageAsDataUrl(url, fallbackUrl = '') {
 }
 
 // Generate QR Code presensi berbasis QR data URL
-// Menggunakan payload ringkas (NISN / ID siswa) dengan Error Correction Level H (High: tahan goresan hingga ~30%)
+// Menggunakan payload ringkas (NIS / ID siswa) dengan Error Correction Level H (High: tahan goresan hingga ~30%)
 // Hasilnya: 10x lebih cepat terdeteksi kamera, sangat tahan goresan fisik/lipatan/noda anak SD
 export async function generateStudentQrCode(student) {
   try {
     const QRCode = (await import('qrcode')).default;
-    // Prioritaskan NISN resmi atau ID siswa (string pendek 6-10 digit)
-    const payload = String(student.nisn || student.nis || student.id || '').trim();
+    // Gunakan NIS atau ID sekolah saja (permanen, tidak terpengaruh revisi NISN)
+    const payload = String(student.nis || student.id || '').trim();
 
     return await QRCode.toDataURL(payload, {
       errorCorrectionLevel: 'H', // HIGH: Tahan goresan & kerusakan fisik hingga ~30%
-      margin: 1,
+      margin: 2,
       width: 360,
       color: {
         dark: '#000000',
@@ -754,20 +754,20 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
     }
   }
 
-  // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Ukuran 17.4 mm)
-  const qrBoxSize = 20.2; // mm
+  // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Quiet Zone Lega)
+  const qrBoxSize = 21.2; // mm
   const qrBoxX = ox + (CARD_WIDTH - qrBoxSize) / 2;
-  // SD di oy + 61.2 (jarak lega dari NISN); TK di oy + 61.2 jika ada NISN, oy + 59.2 jika hanya nama
-  const qrBoxY = isTk ? (hasTkNisn ? oy + 61.2 : oy + 59.2) : (oy + 61.2); // mm
+  // SD di oy + 61.0 (jarak aman dari NISN & pita emas); TK di oy + 61.0 jika ada NISN, oy + 59.2 jika hanya nama
+  const qrBoxY = isTk ? (hasTkNisn ? oy + 61.0 : oy + 59.2) : (oy + 61.0); // mm
 
   // Kotak Putih Bersih Simetris dengan sudut rounded halus
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(255, 255, 255);
   doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 2.5, 2.5, 'F');
 
-  // Gambar QR Code (Ukuran 17.4 mm, titik tebal Level H, Quiet Zone lega di ke-4 sisi)
+  // Gambar QR Code (Ukuran 17.2 mm, titik tebal Level H, Quiet Zone lega di ke-4 sisi)
   const qrDataUrl = await generateStudentQrCode(student);
-  const qrSize = 17.4; // mm (Ultra-Durable & Anti-Gores)
+  const qrSize = 17.2; // mm (Ultra-Durable & Anti-Gores)
   const qrX = ox + (CARD_WIDTH - qrSize) / 2;
   const qrY = qrBoxY + (qrBoxSize - qrSize) / 2;
   if (qrDataUrl) {

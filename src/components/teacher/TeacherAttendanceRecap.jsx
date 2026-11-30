@@ -24,6 +24,8 @@ import {
   ChevronRight,
   Info,
   CalendarDays,
+  PieChart,
+  CalendarOff,
 } from 'lucide-react';
 import {
   getAttendanceRecap,
@@ -32,11 +34,67 @@ import {
   adminUpdateAttendanceRecord,
   adminResetAttendanceRecord,
   adminDeleteAttendanceRecords,
+  saveAttendanceHolidays,
 } from '../../services/gsheet';
-import { exportAttendancePdf } from '../../services/attendancePdf';
+import { exportAttendancePdf, exportTeacherPieChartsPdf } from '../../services/attendancePdf';
 import { Modal, ModalFooter, ConfirmDialog, ToastNotification } from './ModalKit';
 
 const INDO_DAY_NAMES = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const TK_TEACHER_NAMES = ['abdul rahman', 'aliyya nur sakina', 'fauziah', 'zahra al-lutfi'];
+
+function getTeacherUnit(name) {
+  const norm = String(name || '')
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return TK_TEACHER_NAMES.some((tk) => norm === tk || norm.startsWith(`${tk} `)) ? 'TK' : 'SD';
+}
+
+function TeacherDonutChart({ tepatWaktu = 0, terlambat = 0, izinSakit = 0, alpha = 0 }) {
+  const total = tepatWaktu + terlambat + izinSakit + alpha;
+  const r = 36;
+  const c = 2 * Math.PI * r;
+  const segments = [
+    { value: tepatWaktu, color: '#10b981' },
+    { value: terlambat, color: '#f59e0b' },
+    { value: izinSakit, color: '#3b82f6' },
+    { value: alpha, color: '#ef4444' },
+  ];
+
+  let offset = 0;
+  return (
+    <div className="relative w-24 h-24 shrink-0">
+      <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#e2e8f0" strokeWidth="14" />
+        {total > 0 &&
+          segments.map((seg, i) => {
+            if (seg.value <= 0) return null;
+            const dash = (seg.value / total) * c;
+            const el = (
+              <circle
+                key={i}
+                cx="50"
+                cy="50"
+                r={r}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth="14"
+                strokeDasharray={`${dash} ${c - dash}`}
+                strokeDashoffset={-offset}
+              />
+            );
+            offset += dash;
+            return el;
+          })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+        <span className="text-base font-black text-slate-900 leading-none">{total}</span>
+        <span className="text-[9px] font-bold text-slate-400 uppercase mt-0.5">hari</span>
+      </div>
+    </div>
+  );
+}
 
 function getTodayWib() {
   const d = new Date();
@@ -86,24 +144,41 @@ export default function TeacherAttendanceRecap() {
   const todayStr = getTodayWib();
   const firstDayOfMonth = `${todayStr.slice(0, 7)}-01`;
 
-  // Filter Tanggal & Guru & Status
+  // Filter Tanggal, Unit (SD/TK), Guru & Status
   const [startDate, setStartDate] = useState(firstDayOfMonth);
   const [endDate, setEndDate] = useState(todayStr);
+  const [unitFilter, setUnitFilter] = useState('ALL'); // 'ALL' | 'SD' | 'TK'
   const [selectedTeacherId, setSelectedTeacherId] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const [activeView, setActiveView] = useState('table'); // 'table' | 'charts'
 
   // Kembalikan semua filter ke kondisi awal default
   const handleResetFilter = () => {
     setStartDate(firstDayOfMonth);
     setEndDate(todayStr);
+    setUnitFilter('ALL');
     setSelectedTeacherId('ALL');
     setSelectedStatus('ALL');
     setSelectedIds(new Set());
   };
 
+  // Filter Cepat: Hari Ini (One-Click)
+  const isTodayFilterActive = startDate === todayStr && endDate === todayStr;
+  const handleFilterToday = () => {
+    setStartDate(todayStr);
+    setEndDate(todayStr);
+    setSelectedIds(new Set());
+  };
+
   const [teachers, setTeachers] = useState([]);
   const [attendances, setAttendances] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Modal Kelola Hari Libur (bisa input tanggal yang sudah lewat)
+  const [holidayModalOpen, setHolidayModalOpen] = useState(false);
+  const [holidayForm, setHolidayForm] = useState({ date: todayStr, label: '' });
+  const [savingHoliday, setSavingHoliday] = useState(false);
 
   // Popover Unduh Laporan (PDF vs Excel)
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
@@ -188,6 +263,9 @@ export default function TeacherAttendanceRecap() {
     });
     if (res.success) {
       setAttendances(res.attendances || []);
+      if (Array.isArray(res.holidays)) {
+        setHolidays(res.holidays);
+      }
     } else {
       showToast(res.error || 'Gagal memuat rekap presensi.', 'error', 'Error');
     }
@@ -201,7 +279,62 @@ export default function TeacherAttendanceRecap() {
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [selectedStatus]);
+  }, [selectedStatus, unitFilter]);
+
+  // Guru sesuai unit yang dipilih (SD / TK / Semua)
+  const unitTeachers = useMemo(() => {
+    if (unitFilter === 'ALL') return teachers;
+    return teachers.filter((t) => getTeacherUnit(t.name) === unitFilter);
+  }, [teachers, unitFilter]);
+
+  const handleChangeUnit = (nextUnit) => {
+    setUnitFilter(nextUnit);
+    if (selectedTeacherId !== 'ALL') {
+      const found = teachers.find((t) => t.id === selectedTeacherId);
+      if (found && nextUnit !== 'ALL' && getTeacherUnit(found.name) !== nextUnit) {
+        setSelectedTeacherId('ALL');
+      }
+    }
+  };
+
+  // Set & filter hari libur
+  const holidaySet = useMemo(() => new Set(holidays.map((h) => h.date)), [holidays]);
+  const holidaysInRange = useMemo(
+    () => holidays.filter((h) => (!startDate || h.date >= startDate) && (!endDate || h.date <= endDate)),
+    [holidays, startDate, endDate]
+  );
+
+  const handleAddHoliday = async (e) => {
+    e.preventDefault();
+    if (!holidayForm.date) return;
+    setSavingHoliday(true);
+    const nextList = [
+      ...holidays.filter((h) => h.date !== holidayForm.date),
+      { date: holidayForm.date, label: String(holidayForm.label || 'Hari Libur').trim() || 'Hari Libur' },
+    ];
+    const res = await saveAttendanceHolidays(nextList);
+    setSavingHoliday(false);
+    if (res.success) {
+      setHolidays(res.holidays || nextList);
+      setHolidayForm({ date: todayStr, label: '' });
+      showToast(`Tanggal ${holidayForm.date} ditandai sebagai hari libur.`, 'success', 'Hari Libur Disimpan');
+    } else {
+      showToast(res.error || 'Gagal menyimpan hari libur.', 'error', 'Error');
+    }
+  };
+
+  const handleDeleteHoliday = async (dateToDelete) => {
+    setSavingHoliday(true);
+    const nextList = holidays.filter((h) => h.date !== dateToDelete);
+    const res = await saveAttendanceHolidays(nextList);
+    setSavingHoliday(false);
+    if (res.success) {
+      setHolidays(res.holidays || nextList);
+      showToast(`Hari libur ${dateToDelete} dihapus.`, 'info', 'Hari Libur Dihapus');
+    } else {
+      showToast(res.error || 'Gagal menghapus hari libur.', 'error', 'Error');
+    }
+  };
 
   // Deteksi Guru yang Tidak / Lupa Melakukan Presensi Pulang
   // Syarat: Status hadir + ada jam masuk + jam pulang kosong + (tanggal < hari ini ATAU hari ini setelah jam kerja berakhir)
@@ -227,18 +360,16 @@ export default function TeacherAttendanceRecap() {
     return false;
   };
 
-  // Deteksi Alpha & Belum Absen Otomatis
-  // Hanya berlaku untuk guru dengan is_active = 1 dan hari yang ada di work_days guru tersebut.
-  const displayAttendances = useMemo(() => {
-    // 1. Filter guru aktif yang relevan
-    const activeTeachers = teachers.filter((t) => {
+  // Deteksi Alpha & Belum Absen Otomatis (hanya hari kerja wajib, skip Ahad & Hari Libur dari DB)
+  const baseAttendances = useMemo(() => {
+    // 1. Filter guru aktif yang relevan sesuai unit & pilihan guru
+    const activeTeachers = unitTeachers.filter((t) => {
       if (t.is_active != null && Number(t.is_active) === 0) return false;
       if (selectedTeacherId !== 'ALL' && t.id !== selectedTeacherId) return false;
       return true;
     });
 
     // 2. Index record yang sudah ada di DB: key = `${teacher_id}_${date}`
-    // Termasuk yang berstatus 'dikecualikan' agar sistem tidak meng-generate Alpha untuk data yang sudah dihapus oleh Admin
     const existingMap = new Set();
     attendances.forEach((a) => {
       const itemDate = (a.date || '').slice(0, 10).trim();
@@ -247,7 +378,8 @@ export default function TeacherAttendanceRecap() {
       }
     });
 
-    // Filter data DB: kecualikan yang berstatus 'dikecualikan' dan pastikan SESUAI rentang tanggal startDate s/d endDate
+    // Filter data DB: kecualikan 'dikecualikan', sesuaikan rentang tanggal & unit SD/TK
+    const teacherNameById = new Map(teachers.map((t) => [t.id, t.name]));
     const visibleRealAttendances = attendances.filter((a) => {
       if (a.status === 'dikecualikan') return false;
       const itemDate = (a.date || '').slice(0, 10).trim();
@@ -255,6 +387,10 @@ export default function TeacherAttendanceRecap() {
       if (startDate && itemDate < startDate) return false;
       if (endDate && itemDate > endDate) return false;
       if (selectedTeacherId !== 'ALL' && a.teacher_id !== selectedTeacherId) return false;
+      if (unitFilter !== 'ALL') {
+        const resolvedName = teacherNameById.get(a.teacher_id) || a.teacher_name || '';
+        if (getTeacherUnit(resolvedName) !== unitFilter) return false;
+      }
       return true;
     });
 
@@ -266,27 +402,24 @@ export default function TeacherAttendanceRecap() {
     const nowWib = new Date();
     const currentMinutes = nowWib.getHours() * 60 + nowWib.getMinutes();
 
-    // 4. Rentang tanggal filter
+    // 4. Rentang tanggal filter (skip tanggal libur!)
     const dates = getDatesInRange(startDate, endDate);
     const virtualRecords = [];
 
     dates.forEach((date) => {
-      // Tidak mendeteksi tanggal di masa depan
       if (date > todayStr) return;
+      if (holidaySet.has(date)) return; // Hari libur resmi/khusus -> tidak di-generate Alpha/Belum Absen
 
       const d = new Date(date + 'T00:00:00');
       const dayName = INDO_DAY_NAMES[d.getDay()];
 
       activeTeachers.forEach((teacher) => {
-        // Cek apakah hari ini adalah hari kerja wajib guru
         const workDays = parseWorkDays(teacher.work_days);
-        if (!workDays.includes(dayName)) return; // Libur untuk guru ini
+        if (!workDays.includes(dayName)) return;
 
-        // Cek apakah guru sudah punya catatan presensi di database (atau sudah dikecualikan/dihapus)
         const key = `${teacher.id}_${date}`;
-        if (existingMap.has(key)) return; // Sudah ada catatan presensi / sudah dihapus
+        if (existingMap.has(key)) return;
 
-        // Belum ada catatan presensi
         const isToday = date === todayStr;
         const teacherEndMinutes = parseTimeToMinutes(teacher.work_end_time || '15:00');
 
@@ -321,25 +454,7 @@ export default function TeacherAttendanceRecap() {
       });
     });
 
-    // 5. Gabungkan data real yang terlihat dan data virtual
-    let combined = [...visibleRealAttendances, ...virtualRecords];
-
-    // Filter berdasarkan status kehadiran jika dipilih
-    if (selectedStatus && selectedStatus !== 'ALL') {
-      combined = combined.filter((item) => {
-        if (selectedStatus === 'hadir') return item.status === 'hadir';
-        if (selectedStatus === 'tepat_waktu') return item.status === 'hadir' && item.check_in_status === 'tepat_waktu';
-        if (selectedStatus === 'terlambat') return item.status === 'hadir' && item.check_in_status === 'terlambat';
-        if (selectedStatus === 'tidak_tap_pulang') return isNoCheckOut(item);
-        if (selectedStatus === 'izin') return item.status === 'izin';
-        if (selectedStatus === 'sakit') return item.status === 'sakit';
-        if (selectedStatus === 'dinas') return item.status === 'dinas';
-        if (selectedStatus === 'alpha') return item.status === 'alpha';
-        if (selectedStatus === 'belum_absen') return item.status === 'belum_absen';
-        return item.status === selectedStatus;
-      });
-    }
-
+    const combined = [...visibleRealAttendances, ...virtualRecords];
     combined.sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
       if (a.check_in_time && b.check_in_time) return b.check_in_time.localeCompare(a.check_in_time);
@@ -347,7 +462,71 @@ export default function TeacherAttendanceRecap() {
     });
 
     return combined;
-  }, [attendances, teachers, startDate, endDate, selectedTeacherId, selectedStatus, todayStr]);
+  }, [attendances, teachers, unitTeachers, unitFilter, startDate, endDate, selectedTeacherId, todayStr, holidaySet]);
+
+  const displayAttendances = useMemo(() => {
+    if (!selectedStatus || selectedStatus === 'ALL') return baseAttendances;
+    return baseAttendances.filter((item) => {
+      if (selectedStatus === 'hadir') return item.status === 'hadir';
+      if (selectedStatus === 'tepat_waktu') return item.status === 'hadir' && item.check_in_status === 'tepat_waktu';
+      if (selectedStatus === 'terlambat') return item.status === 'hadir' && item.check_in_status === 'terlambat';
+      if (selectedStatus === 'tidak_tap_pulang') return isNoCheckOut(item);
+      if (selectedStatus === 'izin') return item.status === 'izin';
+      if (selectedStatus === 'sakit') return item.status === 'sakit';
+      if (selectedStatus === 'dinas') return item.status === 'dinas';
+      if (selectedStatus === 'alpha') return item.status === 'alpha';
+      if (selectedStatus === 'belum_absen') return item.status === 'belum_absen';
+      return item.status === selectedStatus;
+    });
+  }, [baseAttendances, selectedStatus]);
+
+  // Ringkasan 4 Kategori untuk Diagram Bulat Per Guru (Tepat Waktu, Terlambat, Izin/Sakit, Alpha)
+  const teacherPieSummaries = useMemo(() => {
+    const activeList = unitTeachers.filter((t) => {
+      if (t.is_active != null && Number(t.is_active) === 0) return false;
+      if (selectedTeacherId !== 'ALL' && t.id !== selectedTeacherId) return false;
+      return true;
+    });
+
+    const map = new Map();
+    activeList.forEach((t) => {
+      map.set(t.id, {
+        id: t.id,
+        name: t.name,
+        unit: getTeacherUnit(t.name),
+        tepatWaktu: 0,
+        terlambat: 0,
+        izinSakit: 0,
+        alpha: 0,
+      });
+    });
+
+    baseAttendances.forEach((a) => {
+      let entry = map.get(a.teacher_id);
+      if (!entry) {
+        entry = {
+          id: a.teacher_id,
+          name: a.teacher_name || 'Guru',
+          unit: getTeacherUnit(a.teacher_name),
+          tepatWaktu: 0,
+          terlambat: 0,
+          izinSakit: 0,
+          alpha: 0,
+        };
+        map.set(a.teacher_id, entry);
+      }
+      if (a.status === 'hadir') {
+        if (a.check_in_status === 'terlambat') entry.terlambat += 1;
+        else entry.tepatWaktu += 1;
+      } else if (['izin', 'sakit', 'dinas'].includes(a.status)) {
+        entry.izinSakit += 1;
+      } else if (a.status === 'alpha') {
+        entry.alpha += 1;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [unitTeachers, selectedTeacherId, baseAttendances]);
 
   // Statistik Ringkasan Dihitung dari displayAttendances
   const stats = useMemo(() => {
@@ -631,12 +810,35 @@ export default function TeacherAttendanceRecap() {
         startDate,
         endDate,
         teacherName: guruTitle,
+        unitFilter,
         stats,
       });
       showToast('Dokumen PDF rekap presensi berhasil dibuat dan diunduh.', 'success', 'PDF Berhasil');
     } catch (err) {
       console.error('PDF error:', err);
       showToast('Gagal membuat dokumen PDF: ' + err.message, 'error', 'Error PDF');
+    }
+  };
+
+  // Ekspor Laporan Khusus Diagram Bulat Per Guru (PDF)
+  const handleExportPiePdf = () => {
+    setDownloadMenuOpen(false);
+    if (teacherPieSummaries.length === 0) {
+      showToast('Tidak ada data guru untuk dicetak diagramnya.', 'warning', 'Peringatan');
+      return;
+    }
+
+    try {
+      exportTeacherPieChartsPdf({
+        teacherSummaries: teacherPieSummaries,
+        startDate,
+        endDate,
+        unitFilter,
+      });
+      showToast('PDF Diagram Bulat per guru berhasil dibuat dan diunduh.', 'success', 'PDF Diagram Berhasil');
+    } catch (err) {
+      console.error('Pie PDF error:', err);
+      showToast('Gagal membuat PDF diagram: ' + err.message, 'error', 'Error PDF');
     }
   };
 
@@ -685,7 +887,8 @@ export default function TeacherAttendanceRecap() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Rekap_Presensi_${startDate}_sd_${endDate}.csv`;
+    const cleanUnit = unitFilter !== 'ALL' ? `${unitFilter}_` : '';
+    link.download = `Rekap_Presensi_${cleanUnit}${startDate}_sd_${endDate}.csv`;
     link.click();
     URL.revokeObjectURL(url);
     showToast('File Excel / CSV rekap presensi berhasil diunduh.', 'success', 'Export Selesai');
@@ -720,6 +923,17 @@ export default function TeacherAttendanceRecap() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Tombol Kelola Hari Libur */}
+          <button
+            type="button"
+            onClick={() => setHolidayModalOpen(true)}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-black text-xs sm:text-sm shadow-sm transition-all active:scale-95"
+            title="Tambah atau kelola tanggal hari libur di luar hari Ahad"
+          >
+            <CalendarOff size={16} />
+            <span>Hari Libur ({holidays.length})</span>
+          </button>
+
           {/* Tombol Input Presensi Manual (Solusi Guru Kelupaan) */}
           <button
             type="button"
@@ -735,7 +949,7 @@ export default function TeacherAttendanceRecap() {
             <button
               type="button"
               onClick={() => setDownloadMenuOpen(!downloadMenuOpen)}
-              disabled={attendances.length === 0 || loading}
+              disabled={loading || (displayAttendances.length === 0 && teacherPieSummaries.length === 0)}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 text-white font-black text-xs sm:text-sm hover:bg-black transition-all shadow-md disabled:opacity-50"
             >
               <Download size={15} />
@@ -751,7 +965,7 @@ export default function TeacherAttendanceRecap() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 8, scale: 0.95 }}
                   transition={{ duration: 0.15 }}
-                  className="absolute right-0 top-full mt-2 w-52 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-50 text-xs font-bold text-slate-700"
+                  className="absolute right-0 top-full mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-50 text-xs font-bold text-slate-700"
                 >
                   <button
                     type="button"
@@ -763,7 +977,21 @@ export default function TeacherAttendanceRecap() {
                     </div>
                     <div>
                       <p className="font-black text-xs text-slate-900">Dokumen PDF Resmi</p>
-                      <p className="text-[10px] text-slate-400 font-semibold">Lengkap Kop Sekolah</p>
+                      <p className="text-[10px] text-slate-400 font-semibold">Tabel & TTD ({unitFilter === 'ALL' ? 'TK & SD' : unitFilter})</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportPiePdf}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-slate-800 hover:text-secondary transition-all text-left"
+                  >
+                    <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+                      <PieChart size={15} />
+                    </div>
+                    <div>
+                      <p className="font-black text-xs text-slate-900">PDF Diagram Bulat Guru</p>
+                      <p className="text-[10px] text-slate-400 font-semibold">Rekap 4 Kategori Per Guru</p>
                     </div>
                   </button>
 
@@ -787,104 +1015,170 @@ export default function TeacherAttendanceRecap() {
         </div>
       </div>
 
-      {/* Filter Bar (Dari Tanggal, Sampai Tanggal, Filter Guru, Filter Status & Tombol Reset) */}
-      <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-100 flex flex-col md:flex-row gap-3">
-        {/* Dari Tanggal */}
-        <div className="flex-1 min-w-[130px]">
-          <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
-            Dari Tanggal:
-          </label>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 focus:outline-none focus:border-secondary transition-all"
-          />
-        </div>
+      {/* Filter Bar (Hari Ini, Unit SD/TK, Tanggal, Filter Guru, Filter Status & Reset) */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-100 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          {/* Filter Unit SD / TK */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider mr-1">Unit:</span>
+            {[
+              { key: 'ALL', label: 'Semua Unit' },
+              { key: 'SD', label: 'Guru SD' },
+              { key: 'TK', label: 'Guru TK' },
+            ].map((u) => (
+              <button
+                key={u.key}
+                type="button"
+                onClick={() => handleChangeUnit(u.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+                  unitFilter === u.key
+                    ? 'bg-secondary text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {u.label}
+              </button>
+            ))}
+          </div>
 
-        {/* Sampai Tanggal */}
-        <div className="flex-1 min-w-[130px]">
-          <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
-            Sampai Tanggal:
-          </label>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 focus:outline-none focus:border-secondary transition-all"
-          />
-        </div>
-
-        {/* Filter Guru */}
-        <div className="flex-1 min-w-[160px]">
-          <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
-            Filter Guru:
-          </label>
-          <div className="relative">
-            <select
-              value={selectedTeacherId}
-              onChange={(e) => setSelectedTeacherId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 appearance-none focus:outline-none focus:border-secondary transition-all pr-8"
+          {/* Filter Cepat: Hari Ini (One-Click) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFilterToday}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all active:scale-95 ${
+                isTodayFilterActive
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+              }`}
+              title="Tampilkan presensi hari ini saja"
             >
-              <option value="ALL">Semua Guru ({teachers.length})</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <Calendar size={13} />
+              <span>Hari Ini</span>
+            </button>
           </div>
         </div>
 
-        {/* Filter Status */}
-        <div className="flex-1 min-w-[140px]">
-          <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
-            Filter Status:
-          </label>
-          <div className="relative">
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 appearance-none focus:outline-none focus:border-secondary transition-all pr-8"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="hadir">Hadir (Semua)</option>
-              <option value="tepat_waktu">Tepat Waktu</option>
-              <option value="terlambat">Terlambat</option>
-              <option value="tidak_tap_pulang">⚠️ Tidak Tap Pulang</option>
-              <option value="izin">Izin</option>
-              <option value="sakit">Sakit</option>
-              <option value="dinas">Dinas Luar</option>
-              <option value="alpha">Alpha</option>
-              <option value="belum_absen">Belum Absen</option>
-            </select>
-            <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <div className="flex flex-col md:flex-row gap-3">
+          {/* Dari Tanggal */}
+          <div className="flex-1 min-w-[130px]">
+            <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
+              Dari Tanggal:
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 focus:outline-none focus:border-secondary transition-all"
+            />
           </div>
-        </div>
 
-        {/* Tombol Aksi: Reset Filter & Refresh */}
-        <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onClick={handleResetFilter}
-            className="flex-1 md:flex-none px-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm"
-            title="Kembalikan semua filter ke kondisi awal default"
-          >
-            <RotateCcw size={15} className="text-slate-500" />
-            <span>Reset</span>
-          </button>
-          <button
-            type="button"
-            onClick={loadRecap}
-            disabled={loading}
-            className="p-2.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center transition-all shadow-sm"
-            title="Muat Ulang Data"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin text-secondary' : ''} />
-          </button>
+          {/* Sampai Tanggal */}
+          <div className="flex-1 min-w-[130px]">
+            <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
+              Sampai Tanggal:
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 focus:outline-none focus:border-secondary transition-all"
+            />
+          </div>
+
+          {/* Filter Guru */}
+          <div className="flex-1 min-w-[160px]">
+            <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
+              Filter Guru:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedTeacherId}
+                onChange={(e) => setSelectedTeacherId(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 appearance-none focus:outline-none focus:border-secondary transition-all pr-8"
+              >
+                <option value="ALL">Semua Guru ({unitTeachers.length})</option>
+                {unitTeachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Filter Status */}
+          <div className="flex-1 min-w-[140px]">
+            <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">
+              Filter Status:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl px-4 py-2.5 appearance-none focus:outline-none focus:border-secondary transition-all pr-8"
+              >
+                <option value="ALL">Semua Status</option>
+                <option value="hadir">Hadir (Semua)</option>
+                <option value="tepat_waktu">Tepat Waktu</option>
+                <option value="terlambat">Terlambat</option>
+                <option value="tidak_tap_pulang">⚠️ Tidak Tap Pulang</option>
+                <option value="izin">Izin</option>
+                <option value="sakit">Sakit</option>
+                <option value="dinas">Dinas Luar</option>
+                <option value="alpha">Alpha</option>
+                <option value="belum_absen">Belum Absen</option>
+              </select>
+              <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Tombol Aksi: Reset Filter & Refresh */}
+          <div className="flex items-end gap-2">
+            <button
+              type="button"
+              onClick={handleResetFilter}
+              className="flex-1 md:flex-none px-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm"
+              title="Kembalikan semua filter ke kondisi awal default"
+            >
+              <RotateCcw size={15} className="text-slate-500" />
+              <span>Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={loadRecap}
+              disabled={loading}
+              className="p-2.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center transition-all shadow-sm"
+              title="Muat Ulang Data"
+            >
+              <RefreshCw size={15} className={loading ? 'animate-spin text-secondary' : ''} />
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Info Hari Libur dalam Periode Aktif */}
+      {holidaysInRange.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-amber-900 font-bold">
+            <CalendarOff size={15} className="text-amber-600 shrink-0" />
+            <span>Hari Libur pada periode ini (tidak dihitung Alpha):</span>
+            {holidaysInRange.map((h) => (
+              <span key={h.date} className="px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-amber-800 font-black text-[11px]">
+                {h.date} • {h.label}
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setHolidayModalOpen(true)}
+            className="text-amber-800 font-black hover:underline text-[11px]"
+          >
+            Kelola Hari Libur
+          </button>
+        </div>
+      )}
 
       {/* Metric Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -991,7 +1285,102 @@ export default function TeacherAttendanceRecap() {
         )}
       </AnimatePresence>
 
-      {/* Daftar Rekap Presensi */}
+      {/* Switcher Tampilan: Tabel Rekap vs Diagram Bulat Per Guru */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-slate-200/70 p-1 rounded-2xl gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveView('table')}
+            className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all ${
+              activeView === 'table' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText size={14} /> Tabel Detail Rekap
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('charts')}
+            className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all ${
+              activeView === 'charts' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <PieChart size={14} /> Diagram Bulat Per Guru ({teacherPieSummaries.length})
+          </button>
+        </div>
+
+        {activeView === 'charts' && (
+          <button
+            type="button"
+            onClick={handleExportPiePdf}
+            disabled={teacherPieSummaries.length === 0}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-40"
+          >
+            <Printer size={14} /> Cetak PDF Diagram ({unitFilter === 'ALL' ? 'TK & SD' : unitFilter})
+          </button>
+        )}
+      </div>
+
+      {/* Daftar Rekap Presensi atau Diagram Bulat Per Guru */}
+      {activeView === 'charts' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {teacherPieSummaries.length === 0 ? (
+            <div className="col-span-full bg-white rounded-3xl border border-slate-100 py-16 text-center text-slate-400 text-xs font-bold">
+              Tidak ada data guru pada unit atau periode yang dipilih.
+            </div>
+          ) : (
+            teacherPieSummaries.map((t) => {
+              const total = t.tepatWaktu + t.terlambat + t.izinSakit + t.alpha;
+              const pct = (val) => (total > 0 ? Math.round((val / total) * 100) : 0);
+              return (
+                <div key={t.id} className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-black text-sm text-slate-900 leading-snug">{t.name}</h4>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                      t.unit === 'TK' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                    }`}>
+                      {t.unit}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <TeacherDonutChart
+                      tepatWaktu={t.tepatWaktu}
+                      terlambat={t.terlambat}
+                      izinSakit={t.izinSakit}
+                      alpha={t.alpha}
+                    />
+                    <div className="flex-1 space-y-1.5 text-xs font-bold">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-slate-600">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Tepat Waktu
+                        </span>
+                        <span className="font-black text-slate-900">{t.tepatWaktu} ({pct(t.tepatWaktu)}%)</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-slate-600">
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Terlambat
+                        </span>
+                        <span className="font-black text-slate-900">{t.terlambat} ({pct(t.terlambat)}%)</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-slate-600">
+                          <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Izin / Sakit
+                        </span>
+                        <span className="font-black text-slate-900">{t.izinSakit} ({pct(t.izinSakit)}%)</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-slate-600">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Alpha
+                        </span>
+                        <span className="font-black text-slate-900">{t.alpha} ({pct(t.alpha)}%)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
       <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
         {loading ? (
           <div className="py-16 text-center text-slate-400 text-xs font-bold flex flex-col items-center gap-2">
@@ -1164,6 +1553,85 @@ export default function TeacherAttendanceRecap() {
           </div>
         )}
       </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL KELOLA HARI LIBUR (MENDUKUNG TANGGAL YANG SUDAH LEWAT) */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {holidayModalOpen && (
+          <Modal
+            onClose={() => !savingHoliday && setHolidayModalOpen(false)}
+            title="Kelola Hari Libur (Di Luar Hari Ahad)"
+          >
+            <div className="p-6 space-y-5">
+              <form onSubmit={handleAddHoliday} className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <p className="text-xs font-bold text-slate-600">
+                  Tambahkan tanggal libur nasional/cuti bersama (termasuk tanggal yang sudah lewat di bulan berjalan) agar tidak dihitung Alpha di rekap & diagram.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-black text-slate-600 uppercase mb-1">Tanggal Libur</label>
+                    <input
+                      type="date"
+                      required
+                      value={holidayForm.date}
+                      onChange={(e) => setHolidayForm({ ...holidayForm, date: e.target.value })}
+                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-black text-slate-600 uppercase mb-1">Keterangan</label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Libur Nasional / Cuti Bersama"
+                      value={holidayForm.label}
+                      onChange={(e) => setHolidayForm({ ...holidayForm, label: e.target.value })}
+                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingHoliday}
+                  className="w-full py-2.5 rounded-xl bg-secondary hover:bg-forest text-white font-black text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {savingHoliday ? <RefreshCw size={14} className="animate-spin" /> : <Plus size={14} />}
+                  <span>{savingHoliday ? 'Menyimpan…' : 'Simpan Hari Libur'}</span>
+                </button>
+              </form>
+
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                <p className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                  Daftar Hari Libur Tersimpan ({holidays.length})
+                </p>
+                {holidays.length === 0 ? (
+                  <p className="text-xs text-slate-400 font-bold py-4 text-center">Belum ada hari libur tambahan yang disimpan.</p>
+                ) : (
+                  holidays.map((h) => (
+                    <div key={h.date} className="flex items-center justify-between p-3 rounded-xl bg-white border border-slate-200 text-xs">
+                      <div>
+                        <span className="font-mono font-black text-slate-900">{h.date}</span>
+                        <span className="mx-2 text-slate-300">•</span>
+                        <span className="font-bold text-slate-600">{h.label}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHoliday(h.date)}
+                        disabled={savingHoliday}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-all disabled:opacity-40"
+                        title="Hapus hari libur ini"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </Modal>
+        )}
+      </AnimatePresence>
 
       {/* ========================================================================= */}
       {/* MODAL INPUT PRESENSI MANUAL (GURU LUPA ABSEN) */}

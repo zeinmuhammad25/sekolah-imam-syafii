@@ -94,8 +94,8 @@ function getCurrentWibDate() {
 }
 
 export default function TeacherStudentAttendance() {
-  // Pilihan Kelas & Tanggal
-  const [selectedGrade, setSelectedGrade] = useState(() => localStorage.getItem('last_active_grade_attendance') || 'SD 1');
+  // Mode Guru Piket (Semua Kelas: TK & SD 1..6) + Filter Tampilan Lokal
+  const [filterGrade, setFilterGrade] = useState('ALL'); // 'ALL' | 'TK' | 'SD 1'..'SD 6'
   const [targetDate, setTargetDate] = useState(() => getCurrentWibDate());
 
   // Data Siswa & Presensi dari Server
@@ -105,6 +105,9 @@ export default function TeacherStudentAttendance() {
 
   // Buffer Draft Presensi Lokal (Map studentId -> record presensi)
   const [attendanceMap, setAttendanceMap] = useState({});
+  const attendanceMapRef = useRef({});
+  useEffect(() => { attendanceMapRef.current = attendanceMap; }, [attendanceMap]);
+
   const [lastScannedStudent, setLastScannedStudent] = useState(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -113,7 +116,8 @@ export default function TeacherStudentAttendance() {
   const [facingMode, setFacingMode] = useState('environment'); // 'environment' (belakang) | 'user' (depan)
   const [cameraError, setCameraError] = useState('');
   const scannerRef = useRef(null);
-  const scanCooldownRef = useRef(0);
+  const lastAnyScanRef = useRef(0);
+  const lastScanPerStudentRef = useRef(new Map());
   const handleDecodedQrRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -136,42 +140,42 @@ export default function TeacherStudentAttendance() {
     setToast({ show: true, message, type, title });
   };
 
-  // Kunci storage draft lokal
-  const draftKey = `mias_att_draft_${targetDate}_${selectedGrade.replace(/\s+/g, '_')}`;
+  // Kunci storage draft lokal (Mode Guru Piket Semua Kelas)
+  const draftKey = `mias_att_draft_${targetDate}_ALL`;
+  const loadedDraftKeyRef = useRef('');
 
-  // 1. Muat Data Siswa & Presensi Kelas Terpilih
+  // 1. Muat Data Seluruh Siswa & Presensi Hari Ini (1x GET untuk Semua Kelas)
   const loadClassAttendance = useCallback(async () => {
+    const activeDraftKey = draftKey;
+    loadedDraftKeyRef.current = '';
     setLoading(true);
     setCameraError('');
     try {
-      const res = await getStudentAttendanceTodayClass({ kelas: selectedGrade, date: targetDate });
+      const res = await getStudentAttendanceTodayClass({ kelas: 'ALL', date: targetDate });
+      if (!res || res.success === false) {
+        showToast('Gagal memuat data presensi: ' + (res?.error || 'Koneksi bermasalah'), 'error', 'Error');
+        return;
+      }
+
       const studentList = res.students || [];
       setStudents(studentList);
       setIsSubmittedServer(res.isSubmitted || false);
 
-      // Cek apakah ada draft yang belum ter-submit di localStorage
+      // Cek apakah ada draft lokal yang belum dicicil simpan ke server
       let localDraft = null;
       try {
-        const raw = localStorage.getItem(draftKey);
+        const raw = localStorage.getItem(activeDraftKey);
         if (raw) localDraft = JSON.parse(raw);
       } catch {}
 
-      // Bangun map presensi
+      // Bangun map presensi: mulai dari data tersimpan di DB, lalu gabungkan (merge) draft lokal terbaru
       const newMap = {};
-
-      if (localDraft && Object.keys(localDraft).length > 0) {
-        // Gunakan draft lokal jika ada
-        studentList.forEach((s) => {
-          if (localDraft[s.id]) {
-            newMap[s.id] = localDraft[s.id];
-          }
-        });
-      } else if (res.attendances && res.attendances.length > 0) {
-        // Gunakan data tersimpan dari server
+      if (res.attendances && res.attendances.length > 0) {
         res.attendances.forEach((att) => {
           newMap[att.student_id] = {
             student_id: att.student_id,
             student_name: att.student_name,
+            kelas: att.kelas || '',
             status: att.status || 'hadir',
             method: att.method || 'qr_scan',
             scan_time: att.scan_time || '',
@@ -180,6 +184,15 @@ export default function TeacherStudentAttendance() {
         });
       }
 
+      if (localDraft && Object.keys(localDraft).length > 0) {
+        studentList.forEach((s) => {
+          if (localDraft[s.id]) {
+            newMap[s.id] = localDraft[s.id];
+          }
+        });
+      }
+
+      loadedDraftKeyRef.current = activeDraftKey;
       setAttendanceMap(newMap);
     } catch (err) {
       console.error('loadClassAttendance error:', err);
@@ -187,75 +200,94 @@ export default function TeacherStudentAttendance() {
     } finally {
       setLoading(false);
     }
-  }, [selectedGrade, targetDate, draftKey]);
+  }, [targetDate, draftKey]);
 
   useEffect(() => {
     loadClassAttendance();
   }, [loadClassAttendance]);
 
-  // Simpan perubahan ke draft lokal secara otomatis
+  // Simpan perubahan ke draft lokal secara otomatis (hanya jika draftKey cocok dengan data yang sedang dimuat)
   useEffect(() => {
-    if (Object.keys(attendanceMap).length > 0) {
-      try {
+    if (loadedDraftKeyRef.current !== draftKey) return;
+    try {
+      if (Object.keys(attendanceMap).length > 0) {
         localStorage.setItem(draftKey, JSON.stringify(attendanceMap));
-      } catch {}
-    }
+      } else {
+        localStorage.removeItem(draftKey);
+      }
+    } catch {}
   }, [attendanceMap, draftKey]);
 
-  // 2. Parser Payload QR Code Siswa (Mendukung Format Angka Langsung, JSON, dan Format Kustom)
+  // 2. Parser Payload QR Code Siswa (Prioritas NIS / ID sekolah, fallback NISN untuk kompatibilitas)
   const handleDecodedQr = useCallback((decodedText) => {
     const now = Date.now();
-    // Cooldown 2 detik agar kartu tidak ter-scan berulang kali seketika
-    if (now - scanCooldownRef.current < 2000) return;
-    scanCooldownRef.current = now;
+    // Jeda singkat 500ms antar kartu agar antrean cepat tidak macet namun bebas double-decode instan
+    if (now - lastAnyScanRef.current < 500) return;
 
     if (!decodedText) return;
     const cleanRaw = String(decodedText).trim();
     if (!cleanRaw) return;
 
     let studentId = '';
-    let studentNisn = '';
-    let studentName = '';
+    let studentNis = '';
 
-    // Cek apakah format JSON Object (hanya jika string diawali '{' dan diakhiri '}')
-    // PENTING: String angka murni '3200359913' jika di-JSON.parse akan menjadi tipe number tanpa properti .id/.nisn!
     if (cleanRaw.startsWith('{') && cleanRaw.endsWith('}')) {
       try {
         const parsed = JSON.parse(cleanRaw);
         if (typeof parsed === 'object' && parsed !== null) {
           studentId = String(parsed.id || '').trim();
-          studentNisn = String(parsed.nisn || '').trim();
-          studentName = parsed.name || '';
+          studentNis = String(parsed.nis || parsed.nisn || '').trim();
         }
       } catch {}
     } else if (cleanRaw.startsWith('MIAS:')) {
-      // Format custom "MIAS:123"
       const parts = cleanRaw.split(':');
       studentId = parts[1] || cleanRaw;
-      studentNisn = parts[1] || cleanRaw;
+      studentNis = parts[1] || cleanRaw;
     } else {
-      // Format nomor langsung: NISN (mis. 3200359913) atau NIS/ID siswa (mis. 260032)
+      // Format nomor langsung: NIS atau ID siswa
       studentId = cleanRaw;
-      studentNisn = cleanRaw;
+      studentNis = cleanRaw;
     }
 
-    const searchTarget = (studentId || studentNisn || cleanRaw).toLowerCase();
+    const searchTarget = (studentId || studentNis || cleanRaw).toLowerCase();
 
-    // Cari siswa di daftar kelas ini (cocokkan ID unik, NISN resmi, atau NIS)
-    const matched = students.find((s) => {
-      const idMatch = s.id && String(s.id).toLowerCase() === searchTarget;
-      const nisMatch = s.nis && String(s.nis).toLowerCase() === searchTarget;
-      const nisnMatch = s.nisn && String(s.nisn).toLowerCase() === searchTarget;
-      return idMatch || nisMatch || nisnMatch;
-    });
+    // Cari siswa di seluruh kelas aktif (prioritas NIS / ID sekolah, lalu fallback NISN)
+    const matched =
+      students.find((s) =>
+        (s.id && String(s.id).toLowerCase() === searchTarget) ||
+        (s.nis && String(s.nis).toLowerCase() === searchTarget)
+      ) ||
+      students.find((s) => s.nisn && String(s.nisn).toLowerCase() === searchTarget);
 
     if (!matched) {
-      // Siswa bukan dari kelas ini atau kelas belum sesuai
-      showToast(`Kartu tidak terdaftar di kelas ${selectedGrade}. ID/Kode: ${cleanRaw}. Pastikan dropdown kelas di atas sudah sesuai dengan kelas siswa.`, 'warning', 'Siswa Tidak Ditemukan');
+      lastAnyScanRef.current = now;
+      showToast(`Kartu tidak terdaftar di data siswa aktif. Kode: ${cleanRaw}`, 'warning', 'Siswa Tidak Ditemukan');
       return;
     }
 
-    // Efek Beep Audio & Getar HP
+    // Cooldown per-siswa 5 detik agar kartu yang masih dipegang di depan kamera tidak spam
+    const prevStudentScan = lastScanPerStudentRef.current.get(matched.id) || 0;
+    const existing = attendanceMapRef.current[matched.id];
+    if (existing?.status === 'hadir') {
+      if (now - prevStudentScan < 5000) return;
+      lastAnyScanRef.current = now;
+      lastScanPerStudentRef.current.set(matched.id, now);
+      setLastScannedStudent({
+        ...matched,
+        scan_time: existing.scan_time || '-',
+        status: 'hadir',
+        alreadyScanned: true,
+      });
+      setTimeout(() => {
+        setLastScannedStudent((curr) => (curr?.id === matched.id ? null : curr));
+      }, 3000);
+      return;
+    }
+
+    lastAnyScanRef.current = now;
+    lastScanPerStudentRef.current.set(matched.id, now);
+
+    // Efek Beep Audio & Getar HP hanya saat scan masuk pertama kali
     if (soundEnabled) playScanSound();
     triggerHaptic();
 
@@ -267,6 +299,7 @@ export default function TeacherStudentAttendance() {
       [matched.id]: {
         student_id: matched.id,
         student_name: matched.nama_siswa,
+        kelas: matched.kelas || '',
         status: 'hadir',
         method: 'qr_scan',
         scan_time: scanTime,
@@ -279,13 +312,14 @@ export default function TeacherStudentAttendance() {
       ...matched,
       scan_time: scanTime,
       status: 'hadir',
+      alreadyScanned: false,
     });
 
     // Sembunyikan banner otomatis setelah 3.5 detik
     setTimeout(() => {
       setLastScannedStudent((curr) => (curr?.id === matched.id ? null : curr));
     }, 3500);
-  }, [students, selectedGrade, soundEnabled]);
+  }, [students, soundEnabled]);
 
   // Selalu perbarui ref agar scanner selalu mengeksekusi closure data siswa terbaru
   handleDecodedQrRef.current = handleDecodedQr;
@@ -297,17 +331,22 @@ export default function TeacherStudentAttendance() {
     setCameraError('');
     setIsCameraActive(true);
     try {
-      const { Html5Qrcode } = await import('html5-qrcode');
+      const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
       if (scannerRef.current) {
         await scannerRef.current.stop().catch(() => {});
       }
 
-      const scanner = new Html5Qrcode('qr-reader-viewport', {
+      const scannerOptions = {
         experimentalFeatures: {
           useBarCodeDetectorIfSupported: true, // Gunakan C++ BarcodeDetector native Chrome untuk deteksi kilat
         },
         verbose: false,
-      });
+      };
+      if (Html5QrcodeSupportedFormats?.QR_CODE !== undefined) {
+        scannerOptions.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+      }
+
+      const scanner = new Html5Qrcode('qr-reader-viewport', scannerOptions);
       scannerRef.current = scanner;
 
       const config = {
@@ -383,23 +422,39 @@ export default function TeacherStudentAttendance() {
     }
   };
 
-  // Cleanup saat unmount
+  // Cleanup saat unmount & matikan kamera otomatis jika layar HP dikunci / pindah aplikasi
   useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden' && scannerRef.current) {
+        scannerRef.current.stop().catch(() => {});
+        scannerRef.current = null;
+        setIsCameraActive(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (scannerRef.current) {
         scannerRef.current.stop().catch(() => {});
       }
     };
   }, []);
 
+  // Siswa sesuai filter kelas di UI (0 hit API)
+  const gradeStudents = useMemo(() => {
+    if (filterGrade === 'ALL') return students;
+    return students.filter((s) => String(s.kelas || '').trim().toUpperCase() === filterGrade);
+  }, [students, filterGrade]);
+
   // 4. Update Status Manual Siswa (Sakit, Izin, Alpha, Ketinggalan Kartu)
-  const setStudentStatus = (studentId, studentName, status, method = 'manual_wali_kelas', notes = '') => {
+  const setStudentStatus = (student, status, method = 'manual_wali_kelas', notes = '') => {
     const scanTime = status === 'hadir' ? getCurrentWibTime() : '';
     setAttendanceMap((prev) => ({
       ...prev,
-      [studentId]: {
-        student_id: studentId,
-        student_name: studentName,
+      [student.id]: {
+        student_id: student.id,
+        student_name: student.nama_siswa,
+        kelas: student.kelas || '',
         status,
         method,
         scan_time: scanTime,
@@ -408,9 +463,9 @@ export default function TeacherStudentAttendance() {
     }));
   };
 
-  // Tandai semua yang belum scan sebagai...
+  // Tandai semua yang belum scan pada kelas yang sedang difilter sebagai...
   const markAllUnscannedAs = (status) => {
-    const unscanned = students.filter((s) => !attendanceMap[s.id]);
+    const unscanned = gradeStudents.filter((s) => !attendanceMap[s.id]);
     if (unscanned.length === 0) return;
 
     setAttendanceMap((prev) => {
@@ -419,6 +474,7 @@ export default function TeacherStudentAttendance() {
         next[s.id] = {
           student_id: s.id,
           student_name: s.nama_siswa,
+          kelas: s.kelas || '',
           status,
           method: 'manual_wali_kelas',
           scan_time: status === 'hadir' ? getCurrentWibTime() : '',
@@ -428,72 +484,72 @@ export default function TeacherStudentAttendance() {
       return next;
     });
 
-    showToast(`${unscanned.length} siswa ditandai sebagai ${status.toUpperCase()}.`, 'info', 'Presensi Diperbarui');
+    const scopeLabel = filterGrade === 'ALL' ? 'Semua Kelas' : `Kelas ${filterGrade}`;
+    showToast(`${unscanned.length} siswa (${scopeLabel}) ditandai sebagai ${status.toUpperCase()}.`, 'info', 'Presensi Diperbarui');
   };
 
-  // 5. Buka Dialog Konfirmasi Batch Submit
+  // 5. Buka Dialog Konfirmasi Batch Submit (Cicil Simpan: hanya yang sudah di-scan/ditandai)
+  const recordedStudentsToSave = useMemo(
+    () => students.filter((s) => Boolean(attendanceMap[s.id])),
+    [students, attendanceMap]
+  );
+
   const handleSubmitBatch = () => {
     if (students.length === 0) {
-      showToast(`Belum ada data siswa di kelas ${selectedGrade}.`, 'warning', 'Daftar Siswa Kosong');
+      showToast('Belum ada data siswa aktif.', 'warning', 'Daftar Siswa Kosong');
+      return;
+    }
+    if (recordedStudentsToSave.length === 0) {
+      showToast('Belum ada siswa yang di-scan atau ditandai statusnya.', 'warning', 'Belum Ada Data');
       return;
     }
     setSubmitConfirmOpen(true);
   };
 
-  // Eksekusi Simpan Presensi ke Database Cloudflare D1
+  // Eksekusi Simpan Presensi ke Database Cloudflare D1 (hanya yang sudah di-scan / ditandai)
   const doSubmitBatch = async () => {
     setSubmitting(true);
     try {
-      const itemsToSubmit = students.map((s) => {
+      const itemsToSubmit = recordedStudentsToSave.map((s) => {
         const recorded = attendanceMap[s.id];
-        if (recorded) {
-          return {
-            student_id: s.id,
-            student_name: s.nama_siswa,
-            status: recorded.status || 'hadir',
-            method: recorded.method || 'qr_scan',
-            scan_time: recorded.scan_time || '',
-            notes: recorded.notes || '',
-          };
-        }
         return {
           student_id: s.id,
           student_name: s.nama_siswa,
-          status: 'alpha',
-          method: 'auto_unscanned',
-          scan_time: '',
-          notes: 'Tidak hadir & tidak ada keterangan',
+          kelas: s.kelas || '',
+          status: recorded.status || 'hadir',
+          method: recorded.method || 'qr_scan',
+          scan_time: recorded.scan_time || '',
+          notes: recorded.notes || '',
         };
       });
 
       // Ambil nama pengguna guru yang sedang login
-      let teacherName = 'Guru Wali Kelas';
+      let teacherName = 'Guru Piket';
       try {
         const rawUser = localStorage.getItem('teacherUser') || sessionStorage.getItem('teacherUser');
         if (rawUser) {
           const u = JSON.parse(rawUser);
-          teacherName = u.name || u.username || 'Guru Wali Kelas';
+          teacherName = u.name || u.username || 'Guru Piket';
         }
       } catch {}
 
       const res = await submitStudentAttendanceBatch({
         date: targetDate,
-        kelas: selectedGrade,
+        kelas: 'ALL',
         submitted_by: teacherName,
         items: itemsToSubmit,
       });
 
       if (res.success) {
         showToast(
-          `Presensi ${itemsToSubmit.length} siswa kelas ${selectedGrade} tanggal ${targetDate} berhasil disimpan!`,
+          `${itemsToSubmit.length} data presensi tanggal ${targetDate} berhasil disimpan ke database!`,
           'success',
           'Tersimpan di Database'
         );
         setIsSubmittedServer(true);
         setSubmitConfirmOpen(false);
-        // Hapus draft lokal setelah berhasil submit
+        // Hapus draft lokal setelah berhasil cicil simpan (kamera tetap aktif agar bisa lanjut scan)
         try { localStorage.removeItem(draftKey); } catch {}
-        if (isCameraActive) stopCamera();
       } else {
         showToast(res.error || 'Gagal menyimpan presensi.', 'error', 'Error');
       }
@@ -505,16 +561,16 @@ export default function TeacherStudentAttendance() {
     }
   };
 
-  // Statistik Kehadiran Kelas
+  // Statistik Kehadiran (mengikuti filter kelas di UI)
   const stats = useMemo(() => {
-    const total = students.length;
+    const total = gradeStudents.length;
     let hadir = 0;
     let sakit = 0;
     let izin = 0;
     let alpha = 0;
     let belumScan = 0;
 
-    students.forEach((s) => {
+    gradeStudents.forEach((s) => {
       const rec = attendanceMap[s.id];
       if (!rec) {
         belumScan++;
@@ -530,18 +586,33 @@ export default function TeacherStudentAttendance() {
     });
 
     return { total, hadir, sakit, izin, alpha, belumScan };
+  }, [gradeStudents, attendanceMap]);
+
+  // Statistik Global Semua Kelas (untuk Modal Konfirmasi Simpan ke DB)
+  const globalStats = useMemo(() => {
+    let hadir = 0; let sakit = 0; let izin = 0; let alpha = 0; let belumScan = 0;
+    students.forEach((s) => {
+      const rec = attendanceMap[s.id];
+      if (!rec) belumScan++;
+      else if (rec.status === 'hadir') hadir++;
+      else if (rec.status === 'sakit') sakit++;
+      else if (rec.status === 'izin') izin++;
+      else if (rec.status === 'alpha') alpha++;
+    });
+    return { total: students.length, hadir, sakit, izin, alpha, belumScan };
   }, [students, attendanceMap]);
 
   // Filter, Pencarian, & Pengurutan Siswa di Tabel
   // Prioritas Utama: Siswa yang BELUM absen/scan otomatis tampil di paling atas!
   const filteredStudents = useMemo(() => {
-    let list = students;
+    let list = gradeStudents;
     if (searchStudent) {
       const q = searchStudent.toLowerCase().trim();
       list = list.filter((s) =>
         String(s.nama_siswa || '').toLowerCase().includes(q) ||
         String(s.nisn || '').toLowerCase().includes(q) ||
-        String(s.nis || '').toLowerCase().includes(q)
+        String(s.nis || '').toLowerCase().includes(q) ||
+        String(s.kelas || '').toLowerCase().includes(q)
       );
     }
     if (filterStatus !== 'all') {
@@ -563,15 +634,15 @@ export default function TeacherStudentAttendance() {
       const isUnrecordedA = !recA || recA.status === 'unrecorded';
       const isUnrecordedB = !recB || recB.status === 'unrecorded';
 
-      // Jika satu belum absen dan satu sudah: yang belum absen naik ke atas
       if (isUnrecordedA !== isUnrecordedB) {
         return isUnrecordedA ? -1 : 1;
       }
 
-      // Di dalam masing-masing kelompok (belum absen vs sudah absen): urutkan alfabetis A-Z
+      const kelasCmp = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+      if (filterGrade === 'ALL' && kelasCmp !== 0) return kelasCmp;
       return String(a.nama_siswa || '').localeCompare(String(b.nama_siswa || ''));
     });
-  }, [students, attendanceMap, searchStudent, filterStatus]);
+  }, [gradeStudents, attendanceMap, searchStudent, filterStatus, filterGrade]);
 
   // 6. Format & Broadcast Laporan Presensi WhatsApp
   const generateWhatsAppReport = () => {
@@ -579,37 +650,47 @@ export default function TeacherStudentAttendance() {
     const sakitList = [];
     const izinList = [];
     const alphaList = [];
+    const belumList = [];
 
-    students.forEach((s) => {
+    gradeStudents.forEach((s) => {
       const rec = attendanceMap[s.id];
-      const status = rec?.status || 'alpha';
-      const noteSuffix = rec?.notes ? ` (${rec.notes})` : '';
+      const gradeTag = filterGrade === 'ALL' ? ` [${s.kelas}]` : '';
+      if (!rec) {
+        belumList.push(`${s.nama_siswa}${gradeTag}`);
+        return;
+      }
+      const status = rec.status;
+      const noteSuffix = rec.notes ? ` (${rec.notes})` : '';
       if (status === 'hadir') {
-        const flag = rec?.method === 'ketinggalan_kartu' ? ' (Lupa Kartu)' : '';
-        hadirList.push(`${s.nama_siswa}${flag}`);
+        const flag = rec.method === 'ketinggalan_kartu' ? ' (Lupa Kartu)' : '';
+        hadirList.push(`${s.nama_siswa}${gradeTag}${flag}`);
       } else if (status === 'sakit') {
-        sakitList.push(`${s.nama_siswa}${noteSuffix}`);
+        sakitList.push(`${s.nama_siswa}${gradeTag}${noteSuffix}`);
       } else if (status === 'izin') {
-        izinList.push(`${s.nama_siswa}${noteSuffix}`);
+        izinList.push(`${s.nama_siswa}${gradeTag}${noteSuffix}`);
       } else {
-        alphaList.push(`${s.nama_siswa}${noteSuffix}`);
+        alphaList.push(`${s.nama_siswa}${gradeTag}${noteSuffix}`);
       }
     });
 
-    const totalStudents = students.length;
+    const totalStudents = gradeStudents.length;
     const rate = totalStudents > 0 ? Math.round((hadirList.length / totalStudents) * 100) : 0;
+    const scopeTitle = filterGrade === 'ALL' ? 'Semua Kelas (TK–SD 6)' : filterGrade;
 
     let text = `*LAPORAN PRESENSI HARIAN SISWA*\n`;
     text += `*Sekolah Islam Imam Syafi'i Percut*\n`;
     text += `══════════════════════════\n`;
     text += `📅 *Hari/Tanggal:* ${targetDate}\n`;
-    text += `🏫 *Kelas:* ${selectedGrade}\n`;
+    text += `🏫 *Kelas:* ${scopeTitle}\n`;
     text += `══════════════════════════\n\n`;
     text += `📊 *Ringkasan Kehadiran:*\n`;
     text += `• ✅ Hadir: ${hadirList.length} siswa\n`;
     text += `• 🏥 Sakit: ${sakitList.length} siswa\n`;
     text += `• ✉️ Izin: ${izinList.length} siswa\n`;
     text += `• ❌ Alpha: ${alphaList.length} siswa\n`;
+    if (belumList.length > 0) {
+      text += `• ⏳ Belum Absen: ${belumList.length} siswa\n`;
+    }
     text += `• 📈 Tingkat Kehadiran: *${rate}%*\n\n`;
 
     if (sakitList.length > 0) {
@@ -630,7 +711,13 @@ export default function TeacherStudentAttendance() {
       text += `\n`;
     }
 
-    text += `_Alhamdulillah seluruh presensi santri telah tercatat di Sistem Presensi Digital MIAS._`;
+    if (belumList.length > 0) {
+      text += `⏳ *Belum Terdata / Belum Scan:*\n`;
+      belumList.forEach((item, i) => { text += `  ${i + 1}. ${item}\n`; });
+      text += `\n`;
+    }
+
+    text += `_Alhamdulillah presensi santri tercatat di Sistem Presensi Digital MIAS._`;
     return text;
   };
 
@@ -675,42 +762,24 @@ export default function TeacherStudentAttendance() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 flex items-center gap-1">
-              <Sparkles size={11} /> Presensi Digital
+              <Sparkles size={11} /> Mode Guru Piket • Semua Kelas
             </span>
             {isSubmittedServer && (
               <span className="px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600 flex items-center gap-1">
-                <CheckCircle2 size={11} className="text-emerald-600" /> Sudah Tersimpan di D1
+                <CheckCircle2 size={11} className="text-emerald-600" /> Ada Data Tersimpan di D1
               </span>
             )}
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            Presensi Siswa (Scan QR Code)
+            Presensi Siswa (Scan QR Guru Piket)
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 font-bold mt-0.5">
-            Gunakan kamera depan atau belakang untuk scan kartu ID siswa secara instan & hemat kuota database.
+            Scan kartu seluruh siswa TK–SD 6 dari 1 HP & cicil simpan ke database tanpa boros kuota API.
           </p>
         </div>
 
-        {/* Kontrol Kelas & Tanggal */}
+        {/* Kontrol Tanggal & Refresh */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Pilih Jenjang / Kelas */}
-          <div className="relative">
-            <select
-              value={selectedGrade}
-              onChange={(e) => {
-                const g = e.target.value;
-                setSelectedGrade(g);
-                try { localStorage.setItem('last_active_grade_attendance', g); } catch {}
-              }}
-              className="appearance-none bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-2.5 pr-9 font-black text-xs sm:text-sm text-slate-800 outline-none focus:border-secondary transition-all cursor-pointer"
-            >
-              {GRADES.map((g) => (
-                <option key={g} value={g}>Kelas {g}</option>
-              ))}
-            </select>
-            <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
-
           {/* Pilih Tanggal */}
           <input
             type="date"
@@ -930,13 +999,13 @@ export default function TeacherStudentAttendance() {
                   <div className="min-w-0 flex-grow text-left">
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-white/20 text-emerald-100 flex items-center gap-1 w-fit">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
-                      BERHASIL SCAN • HADIR
+                      {lastScannedStudent.alreadyScanned ? 'SUDAH ABSEN MASUK' : 'BERHASIL SCAN • HADIR'}
                     </span>
                     <h4 className="font-black text-sm leading-tight mt-1 truncate text-white">
                       {lastScannedStudent.nama_siswa}
                     </h4>
                     <p className="text-[11px] text-emerald-100 font-bold mt-0.5 font-mono">
-                      {lastScannedStudent.scan_time} WIB • {lastScannedStudent.nisn ? `NISN: ${lastScannedStudent.nisn}` : `ID: ${lastScannedStudent.id}`}
+                      {lastScannedStudent.scan_time} WIB • {lastScannedStudent.kelas} • {lastScannedStudent.nis ? `NIS: ${lastScannedStudent.nis}` : `ID: ${lastScannedStudent.id}`}
                     </p>
                   </div>
                 </motion.div>
@@ -988,13 +1057,13 @@ export default function TeacherStudentAttendance() {
                 </div>
                 <div className="min-w-0 flex-grow">
                   <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-white/20 text-emerald-100">
-                    Berhasil Scan • Hadir
+                    {lastScannedStudent.alreadyScanned ? 'Sudah Tercatat • Hadir' : 'Berhasil Scan • Hadir'}
                   </span>
                   <h4 className="font-black text-sm sm:text-base leading-tight mt-0.5">
                     {lastScannedStudent.nama_siswa}
                   </h4>
                   <p className="text-xs text-emerald-100/90 font-bold">
-                    Pukul {lastScannedStudent.scan_time} WIB • Kelas {selectedGrade}
+                    Pukul {lastScannedStudent.scan_time} WIB • Kelas {lastScannedStudent.kelas}
                   </p>
                 </div>
               </motion.div>
@@ -1020,21 +1089,21 @@ export default function TeacherStudentAttendance() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-black text-base text-slate-900 leading-tight">
-                Daftar Presensi Kelas {selectedGrade}
+                {filterGrade === 'ALL' ? 'Daftar Presensi Semua Kelas (TK–SD 6)' : `Daftar Presensi Kelas ${filterGrade}`}
               </h3>
               <p className="text-xs text-slate-400 font-bold">
                 {stats.hadir} Hadir • {stats.sakit} Sakit • {stats.izin} Izin • {stats.alpha} Alpha • {stats.belumScan} Belum Scan
               </p>
             </div>
 
-            {/* Aksi Cepat Siswa Belum Scan */}
+            {/* Aksi Cepat Siswa Belum Scan (Berlaku pada filter kelas aktif) */}
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => markAllUnscannedAs('hadir')}
                 disabled={stats.belumScan === 0}
                 className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 font-black text-xs hover:bg-emerald-100 active:scale-95 transition-all disabled:opacity-30 disabled:pointer-events-none"
-                title="Tandai semua yang belum scan sebagai Hadir"
+                title="Tandai semua yang belum scan pada kelas yang ditampilkan sebagai Hadir"
               >
                 Semua Hadir
               </button>
@@ -1043,20 +1112,37 @@ export default function TeacherStudentAttendance() {
                 onClick={() => markAllUnscannedAs('alpha')}
                 disabled={stats.belumScan === 0}
                 className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 font-black text-xs hover:bg-rose-100 active:scale-95 transition-all disabled:opacity-30 disabled:pointer-events-none"
-                title="Tandai semua yang belum scan sebagai Alpha"
+                title="Tandai semua yang belum scan pada kelas yang ditampilkan sebagai Alpha"
               >
                 Semua Alpha
               </button>
             </div>
           </div>
 
-          {/* Filter & Search Bar di Atas Daftar Siswa */}
+          {/* Filter Kelas Lokal (0 Hit API) & Search Bar */}
           <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+              {['ALL', ...GRADES].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setFilterGrade(g)}
+                  className={`px-2.5 py-1 rounded-xl font-black whitespace-nowrap transition-all shrink-0 ${
+                    filterGrade === g
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {g === 'ALL' ? 'Semua Kelas' : g}
+                </button>
+              ))}
+            </div>
+
             <div className="relative">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Cari nama santri atau NISN..."
+                placeholder="Cari nama santri, kelas, NIS, atau NISN..."
                 value={searchStudent}
                 onChange={(e) => setSearchStudent(e.target.value)}
                 className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl pl-9 pr-8 py-2 text-xs font-bold text-slate-800 outline-none focus:border-secondary transition-all"
@@ -1105,7 +1191,9 @@ export default function TeacherStudentAttendance() {
               <div className="text-center py-14 text-slate-400 font-bold text-sm bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                 {searchStudent || filterStatus !== 'all'
                   ? 'Tidak ada santri yang cocok dengan filter pencarian.'
-                  : `Belum ada siswa terdaftar di kelas ${selectedGrade}.`}
+                  : filterGrade === 'ALL'
+                  ? 'Belum ada siswa aktif terdaftar.'
+                  : `Belum ada siswa terdaftar di kelas ${filterGrade}.`}
               </div>
             ) : (
               filteredStudents.map((student) => {
@@ -1142,9 +1230,11 @@ export default function TeacherStudentAttendance() {
                             {student.nama_siswa}
                           </h4>
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 font-bold mt-0.5">
-                            <span>NISN: {student.nisn || '-'}</span>
+                            <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-black">{student.kelas}</span>
                             <span>•</span>
                             <span>NIS: {student.nis || '-'}</span>
+                            <span>•</span>
+                            <span>NISN: {student.nisn || '-'}</span>
                             {rec?.scan_time && (
                               <>
                                 <span>•</span>
@@ -1195,7 +1285,7 @@ export default function TeacherStudentAttendance() {
                     <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 pt-1 border-t border-slate-100">
                       <button
                         type="button"
-                        onClick={() => setStudentStatus(student.id, student.nama_siswa, 'hadir', 'manual_wali_kelas')}
+                        onClick={() => setStudentStatus(student, 'hadir', 'manual_wali_kelas')}
                         className={`py-1.5 rounded-xl font-black text-xs transition-all flex items-center justify-center gap-1 ${
                           status === 'hadir'
                             ? 'bg-emerald-600 text-white shadow-xs'
@@ -1233,7 +1323,7 @@ export default function TeacherStudentAttendance() {
 
                       <button
                         type="button"
-                        onClick={() => setStudentStatus(student.id, student.nama_siswa, 'alpha')}
+                        onClick={() => setStudentStatus(student, 'alpha')}
                         className={`py-1.5 rounded-xl font-black text-xs transition-all flex items-center justify-center gap-1 ${
                           status === 'alpha'
                             ? 'bg-rose-600 text-white shadow-xs'
@@ -1246,7 +1336,7 @@ export default function TeacherStudentAttendance() {
                       {/* Tombol Lupa Kartu */}
                       <button
                         type="button"
-                        onClick={() => setStudentStatus(student.id, student.nama_siswa, 'hadir', 'ketinggalan_kartu', 'Lupa bawa kartu')}
+                        onClick={() => setStudentStatus(student, 'hadir', 'ketinggalan_kartu', 'Lupa bawa kartu')}
                         className={`col-span-4 sm:col-span-1 py-1.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 ${
                           rec?.method === 'ketinggalan_kartu'
                             ? 'bg-amber-700 text-white shadow-xs'
@@ -1265,11 +1355,11 @@ export default function TeacherStudentAttendance() {
 
           {/* Tombol Utama: Batch Submit & Kirim Laporan WA */}
           <div className="pt-3 border-t border-slate-100 space-y-2.5">
-            {/* Tombol Simpan Presensi (Full Width, Jelas, & Tidak Terpotong) */}
+            {/* Tombol Simpan Presensi (Cicil Simpan ke DB) */}
             <button
               type="button"
               onClick={handleSubmitBatch}
-              disabled={submitting || students.length === 0}
+              disabled={submitting || recordedStudentsToSave.length === 0}
               className="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-black text-white font-black text-sm uppercase tracking-wider transition-all shadow-md active:scale-98 disabled:opacity-40 flex items-center justify-center gap-2"
             >
               {submitting ? (
@@ -1278,7 +1368,7 @@ export default function TeacherStudentAttendance() {
                 </>
               ) : (
                 <>
-                  <Send size={16} className="text-emerald-400" /> Simpan Presensi Kelas ({selectedGrade})
+                  <Send size={16} className="text-emerald-400" /> Simpan {recordedStudentsToSave.length} Data ke Database
                 </>
               )}
             </button>
@@ -1330,7 +1420,7 @@ export default function TeacherStudentAttendance() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      setStudentStatus(noteModal.student.id, noteModal.student.nama_siswa, noteModal.targetStatus, 'manual_wali_kelas', noteModal.noteText);
+                      setStudentStatus(noteModal.student, noteModal.targetStatus, 'manual_wali_kelas', noteModal.noteText);
                       setNoteModal({ open: false, student: null, noteText: '', targetStatus: '' });
                     }
                   }}
@@ -1374,7 +1464,7 @@ export default function TeacherStudentAttendance() {
                 <button
                   type="button"
                   onClick={() => {
-                    setStudentStatus(noteModal.student.id, noteModal.student.nama_siswa, noteModal.targetStatus, 'manual_wali_kelas', noteModal.noteText);
+                    setStudentStatus(noteModal.student, noteModal.targetStatus, 'manual_wali_kelas', noteModal.noteText);
                     setNoteModal({ open: false, student: null, noteText: '', targetStatus: '' });
                   }}
                   className="flex-1 py-3 rounded-2xl bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 transition-all shadow-md"
@@ -1408,40 +1498,40 @@ export default function TeacherStudentAttendance() {
               </div>
 
               <h3 className="font-black text-lg sm:text-xl text-slate-900 leading-tight">
-                Simpan Presensi Kelas
+                Simpan Presensi Guru Piket
               </h3>
               <p className="text-xs text-slate-500 font-bold mt-1">
-                Kelas <span className="text-emerald-700 font-black">{selectedGrade}</span> • Tanggal {targetDate}
+                <span className="text-emerald-700 font-black">{recordedStudentsToSave.length} siswa</span> siap disimpan • Tanggal {targetDate}
               </p>
 
-              {/* Ringkasan Presensi Siswa (4 Kolom Warna Menarik) */}
+              {/* Ringkasan Presensi Siswa yang Akan Disimpan */}
               <div className="grid grid-cols-4 gap-2 my-5">
                 <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200/80">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-emerald-700">Hadir</span>
-                  <span className="font-black text-xl text-emerald-800">{stats.hadir}</span>
+                  <span className="font-black text-xl text-emerald-800">{globalStats.hadir}</span>
                 </div>
                 <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200/80">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-amber-700">Sakit</span>
-                  <span className="font-black text-xl text-amber-800">{stats.sakit}</span>
+                  <span className="font-black text-xl text-amber-800">{globalStats.sakit}</span>
                 </div>
                 <div className="p-2.5 rounded-2xl bg-blue-50 border border-blue-200/80">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-blue-700">Izin</span>
-                  <span className="font-black text-xl text-blue-800">{stats.izin}</span>
+                  <span className="font-black text-xl text-blue-800">{globalStats.izin}</span>
                 </div>
                 <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200/80">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-rose-700">Alpha</span>
-                  <span className="font-black text-xl text-rose-800">{stats.alpha + stats.belumScan}</span>
+                  <span className="font-black text-xl text-rose-800">{globalStats.alpha}</span>
                 </div>
               </div>
 
-              {/* Peringatan jika ada siswa yang belum scan */}
-              {stats.belumScan > 0 ? (
+              {/* Informasi Siswa yang Belum Ditandai (Tidak Otomatis Alpha) */}
+              {globalStats.belumScan > 0 ? (
                 <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-950 text-xs font-medium text-left flex items-start gap-2.5 mb-5">
                   <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
-                    <p className="font-black text-amber-900">Perhatian Belum Lengkap:</p>
+                    <p className="font-black text-amber-900">Mode Cicil Simpan:</p>
                     <p className="text-amber-800 mt-0.5">
-                      Terdapat <b>{stats.belumScan} santri</b> yang belum melakukan scan / belum tercatat. Santri tersebut akan otomatis ditandai sebagai <b>Alpha (Tidak Hadir)</b> saat data disimpan ke database.
+                      Hanya <b>{recordedStudentsToSave.length} santri</b> yang sudah di-scan/ditandai yang dikirim ke database. Masih ada <b>{globalStats.belumScan} santri</b> yang belum ditandai (tidak diubah menjadi Alpha) agar bisa dicek lagi nanti.
                     </p>
                   </div>
                 </div>
@@ -1449,7 +1539,7 @@ export default function TeacherStudentAttendance() {
                 <div className="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs font-medium text-left flex items-center gap-2.5 mb-5">
                   <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                   <span className="text-emerald-800">
-                    Seluruh <b>{stats.total} santri</b> telah lengkap tercatat presensinya. Data siap disimpan resmi ke database.
+                    Seluruh <b>{globalStats.total} santri</b> telah lengkap tercatat presensinya. Data siap disimpan resmi ke database.
                   </span>
                 </div>
               )}
@@ -1491,8 +1581,12 @@ export default function TeacherStudentAttendance() {
         isOpen={idCardModalOpen}
         onClose={() => setIdCardModalOpen(false)}
         initialStudent={idCardStudent}
-        students={students}
-        activeGrade={selectedGrade}
+        students={
+          filterGrade === 'ALL' && idCardStudent?.kelas
+            ? students.filter((s) => String(s.kelas || '').trim() === String(idCardStudent.kelas || '').trim())
+            : gradeStudents
+        }
+        activeGrade={idCardStudent?.kelas || (filterGrade === 'ALL' ? 'SD 1' : filterGrade)}
       />
 
       {/* Toast Notification */}

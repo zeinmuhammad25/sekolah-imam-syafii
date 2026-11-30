@@ -493,6 +493,20 @@ export const getAttendanceSettings = async () => {
   }
 };
 
+export const saveAttendanceHolidays = async (holidays) => {
+  try {
+    const res = await fetch('/api/attendance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save_holidays', holidays }),
+    });
+    return await res.json();
+  } catch (err) {
+    console.error('saveAttendanceHolidays error:', err);
+    return { success: false, error: err.message };
+  }
+};
+
 export const getAttendanceTeachers = async () => {
   try {
     const res = await fetch('/api/attendance?action=teachers');

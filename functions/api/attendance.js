@@ -1,6 +1,8 @@
 // Endpoint Presensi / Absensi Guru Cloudflare D1
 // Mendukung Jam Masuk Individual per Guru & Koreksi/Reset oleh Admin
 
+import { bumpVersion } from '../_lib/writes.js';
+
 function getWibDate() {
   const now = new Date();
   // Tambah offset UTC+7 (420 menit)
@@ -41,6 +43,21 @@ function parseTimeToMinutes(timeStr) {
   if (!timeStr) return 0;
   const [h, m] = timeStr.split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
+}
+
+async function readAttendanceHolidays(db) {
+  try {
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'attendance_holidays'").first();
+    if (!row || !row.value) return [];
+    const parsed = JSON.parse(row.value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((h) => h && typeof h.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.date))
+      .map((h) => ({ date: h.date.trim(), label: String(h.label || 'Hari Libur').trim() }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  } catch {
+    return [];
+  }
 }
 
 export async function onRequestGet(context) {
@@ -134,7 +151,10 @@ export async function onRequestGet(context) {
         params.push(teacherId);
       }
       query += " ORDER BY date DESC, check_in_time DESC";
-      const records = await db.prepare(query).bind(...params).all();
+      const [records, holidays] = await Promise.all([
+        db.prepare(query).bind(...params).all(),
+        readAttendanceHolidays(db),
+      ]);
 
       return Response.json({
         success: true,
@@ -143,6 +163,7 @@ export async function onRequestGet(context) {
         month: month || today.slice(0, 7),
         settings: defaultSettings,
         attendances: records.results || [],
+        holidays,
       });
     }
 
@@ -383,6 +404,36 @@ export async function onRequestPost(context) {
       return Response.json({
         success: true,
         message: 'Data presensi berhasil dihapus dari rekap.',
+      });
+    }
+
+    // Simpan Daftar Hari Libur (di luar hari Ahad, mendukung tanggal yang sudah lewat)
+    if (action === 'save_holidays') {
+      const raw = Array.isArray(body.holidays) ? body.holidays : [];
+      const uniqueMap = new Map();
+      raw.forEach((h) => {
+        const d = String(h?.date || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+          uniqueMap.set(d, {
+            date: d,
+            label: String(h?.label || 'Hari Libur').trim() || 'Hari Libur',
+          });
+        }
+      });
+      const normalized = Array.from(uniqueMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+      await db.prepare(`
+        INSERT INTO settings (key, value)
+        VALUES ('attendance_holidays', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `).bind(JSON.stringify(normalized)).run();
+
+      await bumpVersion(db).run();
+
+      return Response.json({
+        success: true,
+        holidays: normalized,
+        message: 'Daftar hari libur berhasil disimpan.',
       });
     }
 

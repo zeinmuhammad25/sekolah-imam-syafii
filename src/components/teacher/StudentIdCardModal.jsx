@@ -585,7 +585,7 @@ export default function StudentIdCardModal({
               {currentStudent.nama_siswa}
             </h4>
             <p className="text-xs font-mono font-bold text-emerald-700 mt-0.5">
-              KODE: {currentStudent.nisn || currentStudent.nis || currentStudent.id}
+              KODE: {currentStudent.nis || currentStudent.id}
             </p>
             <p className="text-[11px] text-slate-400 mt-2">
               Arahkan kamera scanner ke layar ini dari jarak 15–20 cm.

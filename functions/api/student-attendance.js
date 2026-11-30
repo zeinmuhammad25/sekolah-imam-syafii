@@ -41,27 +41,41 @@ export async function onRequestGet(context) {
   const targetDate = dateParam || wib.date;
 
   try {
-    // 1. Data Presensi Kelas Hari Ini untuk Layar Scan Guru
+    // 1. Data Presensi Kelas Hari Ini untuk Layar Scan Guru / Guru Piket
     if (action === 'today_class') {
-      // Ambil daftar siswa aktif kelas tersebut
-      const studentsQuery = `
-        SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas, foto_siswa, status
-        FROM students
-        WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?))
-          AND (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
-        ORDER BY nama_siswa ASC
-      `;
-      const studentsRes = await db.prepare(studentsQuery).bind(kelas).all();
+      const isAllGrades = String(kelas || '').trim().toUpperCase() === 'ALL';
+
+      // Ambil daftar siswa aktif (semua kelas untuk Mode Guru Piket, atau kelas spesifik)
+      const studentsRes = isAllGrades
+        ? await db.prepare(`
+            SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas, foto_siswa, status
+            FROM students
+            WHERE (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
+            ORDER BY kelas ASC, nama_siswa ASC
+          `).all()
+        : await db.prepare(`
+            SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas, foto_siswa, status
+            FROM students
+            WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?))
+              AND (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
+            ORDER BY nama_siswa ASC
+          `).bind(kelas).all();
       const students = studentsRes.results || [];
 
-      // Ambil presensi yang sudah tercatat pada tanggal & kelas tersebut
-      const attQuery = `
-        SELECT *
-        FROM student_attendances
-        WHERE date = ? AND LOWER(TRIM(kelas)) = LOWER(TRIM(?))
-        ORDER BY student_name ASC
-      `;
-      const attRes = await db.prepare(attQuery).bind(targetDate, kelas).all();
+      // Ambil presensi yang sudah tercatat pada tanggal tersebut
+      const attRes = isAllGrades
+        ? await db.prepare(`
+            SELECT *
+            FROM student_attendances
+            WHERE date = ?
+            ORDER BY kelas ASC, student_name ASC
+          `).bind(targetDate).all()
+        : await db.prepare(`
+            SELECT *
+            FROM student_attendances
+            WHERE date = ? AND LOWER(TRIM(kelas)) = LOWER(TRIM(?))
+            ORDER BY student_name ASC
+          `).bind(targetDate, kelas).all();
       const attendances = attRes.results || [];
 
       return Response.json({
@@ -181,10 +195,11 @@ export async function onRequestPost(context) {
         }, { status: 400 });
       }
 
-      // Bangun statement batch atomik (SQLite transaction)
+      // Bangun statement batch atomik (SQLite transaction), pakai kelas masing-masing siswa
       const stmts = items.map((item) => {
         const studentId = String(item.student_id || item.id || '').trim();
         const studentName = String(item.student_name || item.name || '').trim();
+        const itemKelas = String(item.kelas || kelas || '').trim();
         const status = ['hadir', 'sakit', 'izin', 'alpha'].includes(item.status) ? item.status : 'hadir';
         const method = item.method || (item.status === 'hadir' ? 'qr_scan' : 'manual_wali_kelas');
         const scanTime = item.scan_time || (status === 'hadir' ? wib.time : null);
@@ -196,6 +211,7 @@ export async function onRequestPost(context) {
             id, date, kelas, student_id, student_name, status, method, scan_time, notes, submitted_by, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
+            kelas = excluded.kelas,
             status = excluded.status,
             method = excluded.method,
             scan_time = excluded.scan_time,
@@ -203,17 +219,21 @@ export async function onRequestPost(context) {
             submitted_by = excluded.submitted_by,
             updated_at = excluded.updated_at
         `).bind(
-          recId, targetDate, kelas, studentId, studentName,
+          recId, targetDate, itemKelas, studentId, studentName,
           status, method, scanTime, notes, submitted_by,
           epoch, epoch
         );
       });
 
-      // Tambahkan bumpVersion agar cache data sekolah ikut segar
-      stmts.push(bumpVersion(db));
-
-      // Eksekusi atomik seluruh kelas dalam 1 transaksi
-      await db.batch(stmts);
+      // Pecah batch jika > 80 statement agar aman di batas D1, tetap dalam 1 HTTP request
+      const CHUNK_SIZE = 80;
+      for (let i = 0; i < stmts.length; i += CHUNK_SIZE) {
+        const chunk = stmts.slice(i, i + CHUNK_SIZE);
+        if (i + CHUNK_SIZE >= stmts.length) {
+          chunk.push(bumpVersion(db));
+        }
+        await db.batch(chunk);
+      }
 
       return Response.json({
         success: true,
