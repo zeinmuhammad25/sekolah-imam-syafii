@@ -653,67 +653,66 @@ export default function TeacherSoal() {
     }
   };
 
-  // Helper: Cetak Kop Resmi Sekolah
+  // Helper: Cetak Kop Resmi Sekolah Ringkas (3 Baris agar Hemat Kertas)
   const drawOfficialHeader = (doc, { margin, PAGE_W, logoData, schoolName, subjectTitle, grade, modeTitle }) => {
     if (logoData) {
-      try { doc.addImage(logoData, 'PNG', margin, 12, 22, 22); } catch (e) {}
+      try { doc.addImage(logoData, 'PNG', margin, 8.5, 15, 15); } catch (e) {}
     }
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(90);
-    doc.text("YAYASAN NASHIRUS SUNNAH PERCUT", PAGE_W / 2, 15, { align: "center" });
-    doc.setFontSize(14); doc.setTextColor(20);
-    doc.text(schoolName, PAGE_W / 2, 22, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(90);
-    doc.text("Jl. Lembaga Dusun II, Desa Tanjung Rejo, Kec. Percut Sei Tuan", PAGE_W / 2, 27, { align: "center" });
-    doc.text("Email: nashirussunnahpercut@gmail.com  |  Deli Serdang, Sumatera Utara", PAGE_W / 2, 31, { align: "center" });
-    doc.setDrawColor(20); doc.setLineWidth(0.8); doc.line(margin, 35, PAGE_W - margin, 35);
-    doc.setLineWidth(0.3); doc.line(margin, 36.3, PAGE_W - margin, 36.3);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(80);
+    doc.text("YAYASAN NASHIRUS SUNNAH PERCUT", PAGE_W / 2, 12, { align: "center" });
+    doc.setFontSize(12); doc.setTextColor(20);
+    doc.text(schoolName, PAGE_W / 2, 17.5, { align: "center" });
+    doc.setFontSize(9.5); doc.setTextColor(40);
+    doc.text(modeTitle, PAGE_W / 2, 22.5, { align: "center" });
 
-    // Judul Lembar
-    let y = 44;
-    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(20);
-    doc.text(modeTitle, PAGE_W / 2, y, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(80);
-    doc.text(`${subjectTitle}  •  Kelas ${grade}`, PAGE_W / 2, y + 6, { align: "center" });
-    return y + 14;
+    doc.setDrawColor(20); doc.setLineWidth(0.6); doc.line(margin, 25.5, PAGE_W - margin, 25.5);
+    doc.setLineWidth(0.2); doc.line(margin, 26.5, PAGE_W - margin, 26.5);
+
+    if (modeTitle !== "LEMBAR SOAL UJIAN") {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(70);
+      doc.text(`${subjectTitle}  •  Kelas ${grade}`, PAGE_W / 2, 31.5, { align: "center" });
+      return 36;
+    }
+    return 29.5;
   };
 
-  // Helper: Render Lembar Soal Siswa (1 Mata Pelajaran)
+  // Helper: Render Lembar Soal Siswa (Layout Hemat Kertas 2 Kolom PG & Siap Timbal-Balik)
   const renderStudentQuestionsSheet = (doc, { subjectTitle, grade, questionsList, logoData, schoolName, isFirstPage }) => {
     if (!isFirstPage) {
       doc.addPage();
     }
     const startPage = doc.getNumberOfPages();
     const PAGE_W = 210;
-    const margin = 15;
-    const contentW = PAGE_W - (margin * 2);
+    const margin = 12;
+    const contentW = PAGE_W - (margin * 2); // 186 mm
 
     let currentY = drawOfficialHeader(doc, {
       margin, PAGE_W, logoData, schoolName, subjectTitle, grade,
       modeTitle: "LEMBAR SOAL UJIAN"
     });
 
-    // Kotak Identitas & Nilai
-    const nilaiW = 32;
+    // Kotak Identitas & Nilai Ringkas
+    const nilaiW = 28;
     const idBoxW = contentW - nilaiW - 3;
-    const colL = margin + 4;
+    const colL = margin + 3.5;
     const colR = margin + idBoxW / 2 + 2;
-    const rEnd = margin + idBoxW - 4;
+    const rEnd = margin + idBoxW - 3.5;
 
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
     const mapelLabelW = doc.getTextWidth("Mata Pelajaran: ");
     const mapelMaxW = Math.max(40, rEnd - (colL + mapelLabelW));
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
     const mapelLines = doc.splitTextToSize(String(subjectTitle || '-'), mapelMaxW);
-    const idBoxH = 22 + Math.max(0, mapelLines.length - 1) * 4.5;
+    const idBoxH = 18.5 + Math.max(0, mapelLines.length - 1) * 4;
 
     doc.setDrawColor(150); doc.setLineWidth(0.3);
     doc.rect(margin, currentY, idBoxW, idBoxH);
     doc.rect(PAGE_W - margin - nilaiW, currentY, nilaiW, idBoxH);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90);
-    doc.text("NILAI", PAGE_W - margin - nilaiW / 2, currentY + 5, { align: "center" });
+    doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(90);
+    doc.text("NILAI", PAGE_W - margin - nilaiW / 2, currentY + 4.5, { align: "center" });
 
     const field = (label, x, yy, endX, val) => {
-      doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(40);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(40);
       doc.text(label + ":", x, yy);
       const lw = doc.getTextWidth(label + ": ");
       if (val) {
@@ -722,88 +721,147 @@ export default function TeacherSoal() {
         const valLines = doc.splitTextToSize(String(val), maxValW);
         doc.text(valLines, x + lw, yy);
       } else {
-        doc.setDrawColor(175); doc.setLineWidth(0.2); doc.line(x + lw, yy + 0.8, endX, yy + 0.8);
+        doc.setDrawColor(175); doc.setLineWidth(0.2); doc.line(x + lw, yy + 0.7, endX, yy + 0.7);
       }
     };
 
-    let fy = currentY + 5.5;
+    let fy = currentY + 4.8;
     field("Nama", colL, fy, colR - 4); field("Hari/Tgl", colR, fy, rEnd);
-    fy += 5.5;
+    fy += 4.8;
     field("Kelas", colL, fy, colR - 4, grade); field("Waktu", colR, fy, rEnd);
-    fy += 5.5;
+    fy += 4.8;
     field("Mata Pelajaran", colL, fy, rEnd, subjectTitle);
 
-    currentY += idBoxH + 8;
+    currentY += idBoxH + 5;
 
     const pgQuestions = (questionsList || []).filter((q) => (q.type || 'pg') === 'pg');
     const essayQuestions = (questionsList || []).filter((q) => q.type === 'essay');
 
-    // Bagian Pilihan Ganda
+    // Bagian Pilihan Ganda (2 Kolom Vertikal ala Koran agar Hemat Kertas)
     if (pgQuestions.length > 0) {
-      doc.setFillColor(235); doc.rect(margin, currentY - 4, contentW, 6.5, 'F');
-      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
+      doc.setFillColor(235); doc.rect(margin, currentY - 3.6, contentW, 5.5, 'F');
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(20);
       doc.text("A. PILIHAN GANDA", margin + 2.5, currentY);
-      currentY += 8;
+      currentY += 6;
 
-      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
-      pgQuestions.forEach((q, idx) => {
-        const lines = doc.splitTextToSize(`${idx + 1}. ${q.text}`, contentW);
+      const colGap = 8;
+      const colW = (contentW - colGap) / 2; // 89 mm per kolom
+      const colX = [margin, margin + colW + colGap];
+      const maxY = 281;
+      const numIndent = 5.5; // Hanging indent agar baris lanjutan sejajar teks soal, bukan di bawah nomor
+
+      // Pre-hitung tinggi tiap soal PG agar sisa soal di halaman terakhir bisa dibagi rata kiri-kanan
+      const pgPrepared = pgQuestions.map((q, idx) => {
+        const cleanQText = String(q.text || '')
+          .replace(/\r\n/g, '\n')
+          .replace(/\n[ \t]*\n+/g, '\n')
+          .trim();
+
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+        const numLabel = `${idx + 1}.`;
+        const qLines = doc.splitTextToSize(cleanQText, colW - numIndent);
+
+        doc.setFontSize(8.8);
         const validOpts = ['a', 'b', 'c', 'd']
           .map((k) => ({ key: k, val: String(q.options?.[k] || '').trim() }))
           .filter((o) => o.val && o.val !== '-')
-          .map((o) => `${o.key}. ${o.val}`);
+          .map((o) => doc.splitTextToSize(`${o.key}. ${o.val}`, colW - numIndent - 2));
 
-        const optRows = [];
-        for (let i = 0; i < validOpts.length; i += 2) {
-          const leftLines = doc.splitTextToSize(validOpts[i], 80);
-          const rightLines = validOpts[i + 1] ? doc.splitTextToSize(validOpts[i + 1], 80) : [];
-          optRows.push({ leftLines, rightLines, rowLines: Math.max(leftLines.length, rightLines.length, 1) });
-        }
-
-        const totalOptHeight = optRows.reduce((acc, r) => acc + r.rowLines * 5, 0);
-        const estimatedHeight = (lines.length * 5) + 1 + totalOptHeight + 3;
-        if (currentY + estimatedHeight > 275) {
-          doc.addPage();
-          currentY = 20;
-        }
-
-        doc.text(lines, margin, currentY);
-        currentY += (lines.length * 5) + 1;
-
-        optRows.forEach(({ leftLines, rightLines, rowLines }) => {
-          doc.text(leftLines, margin + 5, currentY);
-          if (rightLines.length > 0) {
-            doc.text(rightLines, margin + 90, currentY);
-          }
-          currentY += rowLines * 5;
-        });
-        currentY += 3;
+        const optsHeight = validOpts.reduce((sum, optLines) => sum + optLines.length * 3.8, 0);
+        const itemH = (qLines.length * 3.8) + 0.8 + optsHeight + 2.4;
+        return { numLabel, qLines, validOpts, itemH };
       });
+
+      // Hanya untuk sisa PG yang meluber ke halaman selanjutnya (startIdx > 0): bagi rata berdasarkan jumlah soal (kiri >= kanan)
+      const computeBalancedSplit = (startIdx, availH) => {
+        if (startIdx <= 0) return -1;
+        const remaining = pgPrepared.slice(startIdx);
+        if (remaining.length < 2) return -1;
+        const totalH = remaining.reduce((s, x) => s + x.itemH, 0);
+        if (totalH > availH) return -1;
+        return startIdx + Math.ceil(remaining.length / 2);
+      };
+
+      let col = 0;
+      let colTopY = currentY;
+      let colY = colTopY;
+      let pageMaxY = colTopY;
+      let balancedSplitIdx = -1;
+
+      pgPrepared.forEach((item, idx) => {
+        if (col === 0 && idx === balancedSplitIdx) {
+          pageMaxY = Math.max(pageMaxY, colY);
+          col = 1;
+          colY = colTopY;
+        } else if (colY + item.itemH > maxY) {
+          if (col === 0) {
+            pageMaxY = Math.max(pageMaxY, colY);
+            col = 1;
+            colY = colTopY;
+          } else {
+            doc.addPage();
+            col = 0;
+            colTopY = 14;
+            colY = colTopY;
+            pageMaxY = colTopY;
+            balancedSplitIdx = computeBalancedSplit(idx, maxY - colTopY);
+          }
+        }
+
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(20);
+        doc.text(item.numLabel, colX[col], colY);
+        doc.text(item.qLines, colX[col] + numIndent, colY);
+        colY += (item.qLines.length * 3.8) + 0.8;
+
+        doc.setFontSize(8.8);
+        item.validOpts.forEach((optLines) => {
+          doc.text(optLines, colX[col] + numIndent, colY);
+          colY += optLines.length * 3.8;
+        });
+        colY += 2.4;
+        pageMaxY = Math.max(pageMaxY, colY);
+      });
+
+      currentY = pageMaxY + 2;
     }
 
-    // Bagian Essay
+    // Bagian Essay (1 Kolom Penuh)
     if (essayQuestions.length > 0) {
-      if (currentY > 245) { doc.addPage(); currentY = 20; }
-      else currentY += 4;
+      if (currentY > 252) {
+        doc.addPage();
+        currentY = 14;
+      } else {
+        currentY += 3;
+      }
 
-      doc.setFillColor(235); doc.rect(margin, currentY - 4, contentW, 6.5, 'F');
-      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
+      doc.setFillColor(235); doc.rect(margin, currentY - 3.6, contentW, 5.5, 'F');
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(20);
       doc.text("B. ESSAI / URAIAN", margin + 2.5, currentY);
-      currentY += 8;
+      currentY += 6;
 
-      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
-      const dots = "............................................................................................................................................................";
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+      const dots = ".................................................................................................................................................................";
 
       essayQuestions.forEach((q, idx) => {
-        if (currentY > 250) { doc.addPage(); currentY = 20; }
-        const lines = doc.splitTextToSize(`${idx + 1}. ${q.text}`, contentW);
-        doc.text(lines, margin, currentY);
-        currentY += (lines.length * 5) + 3;
+        const cleanQText = String(q.text || '')
+          .replace(/\r\n/g, '\n')
+          .replace(/\n[ \t]*\n+/g, '\n')
+          .trim();
+        const numLabel = `${idx + 1}.`;
+        const lines = doc.splitTextToSize(cleanQText, contentW - 5.5);
+        const estH = (lines.length * 4.0) + 18;
+        if (currentY + estH > 282) {
+          doc.addPage();
+          currentY = 14;
+        }
+        doc.text(numLabel, margin, currentY);
+        doc.text(lines, margin + 5.5, currentY);
+        currentY += (lines.length * 4.0) + 2.5;
 
-        doc.text(dots, margin, currentY);
-        currentY += 8;
-        doc.text(dots, margin, currentY);
-        currentY += 12;
+        doc.text(dots, margin + 5.5, currentY);
+        currentY += 6.5;
+        doc.text(dots, margin + 5.5, currentY);
+        currentY += 8.5;
       });
     }
 
@@ -1052,9 +1110,10 @@ export default function TeacherSoal() {
       const pageSpans = [];
       let isFirstPage = true;
 
-      // 1. Render Lembar Soal Siswa (jika mode STUDENT atau BOTH)
+      // 1. Render Lembar Soal Siswa (jika mode STUDENT atau BOTH) + padding halaman kosong jika ganjil agar aman timbal-balik
       if (multiExportMode === 'STUDENT' || multiExportMode === 'BOTH') {
-        for (const subj of targets) {
+        for (let idx = 0; idx < targets.length; idx++) {
+          const subj = targets[idx];
           const span = renderStudentQuestionsSheet(doc, {
             subjectTitle: subj.nama,
             grade: activeGrade,
@@ -1065,6 +1124,12 @@ export default function TeacherSoal() {
           });
           pageSpans.push(span);
           isFirstPage = false;
+
+          const pagesUsed = span.endPage - span.startPage + 1;
+          const hasNextSection = idx < targets.length - 1 || multiExportMode === 'BOTH';
+          if (hasNextSection && pagesUsed % 2 === 1) {
+            doc.addPage();
+          }
         }
       }
 
