@@ -668,7 +668,7 @@ export default function TeacherSoal() {
     doc.setDrawColor(20); doc.setLineWidth(0.6); doc.line(margin, 25.5, PAGE_W - margin, 25.5);
     doc.setLineWidth(0.2); doc.line(margin, 26.5, PAGE_W - margin, 26.5);
 
-    if (modeTitle !== "LEMBAR SOAL UJIAN") {
+    if (modeTitle !== "ASESMEN SUMATIF SEMESTER GANJIL") {
       doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(70);
       doc.text(`${subjectTitle}  •  Kelas ${grade}`, PAGE_W / 2, 31.5, { align: "center" });
       return 36;
@@ -688,7 +688,7 @@ export default function TeacherSoal() {
 
     let currentY = drawOfficialHeader(doc, {
       margin, PAGE_W, logoData, schoolName, subjectTitle, grade,
-      modeTitle: "LEMBAR SOAL UJIAN"
+      modeTitle: "ASESMEN SUMATIF SEMESTER GANJIL"
     });
 
     // Kotak Identitas & Nilai Ringkas
@@ -748,7 +748,7 @@ export default function TeacherSoal() {
       const colW = (contentW - colGap) / 2; // 89 mm per kolom
       const colX = [margin, margin + colW + colGap];
       const maxY = 281;
-      const numIndent = 5.5; // Hanging indent agar baris lanjutan sejajar teks soal, bukan di bawah nomor
+      const numIndent = 6.0; // Hanging indent agar baris lanjutan sejajar teks soal, bukan di bawah nomor
 
       // Pre-hitung tinggi tiap soal PG agar sisa soal di halaman terakhir bisa dibagi rata kiri-kanan
       const pgPrepared = pgQuestions.map((q, idx) => {
@@ -757,18 +757,18 @@ export default function TeacherSoal() {
           .replace(/\n[ \t]*\n+/g, '\n')
           .trim();
 
-        doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
         const numLabel = `${idx + 1}.`;
         const qLines = doc.splitTextToSize(cleanQText, colW - numIndent);
 
-        doc.setFontSize(8.8);
+        doc.setFontSize(9.2);
         const validOpts = ['a', 'b', 'c', 'd']
           .map((k) => ({ key: k, val: String(q.options?.[k] || '').trim() }))
           .filter((o) => o.val && o.val !== '-')
           .map((o) => doc.splitTextToSize(`${o.key}. ${o.val}`, colW - numIndent - 2));
 
-        const optsHeight = validOpts.reduce((sum, optLines) => sum + optLines.length * 3.8, 0);
-        const itemH = (qLines.length * 3.8) + 0.8 + optsHeight + 2.4;
+        const optsHeight = validOpts.reduce((sum, optLines) => sum + optLines.length * 4.0, 0);
+        const itemH = (qLines.length * 4.0) + 0.8 + optsHeight + 2.5;
         return { numLabel, qLines, validOpts, itemH };
       });
 
@@ -808,17 +808,17 @@ export default function TeacherSoal() {
           }
         }
 
-        doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(20);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(20);
         doc.text(item.numLabel, colX[col], colY);
         doc.text(item.qLines, colX[col] + numIndent, colY);
-        colY += (item.qLines.length * 3.8) + 0.8;
+        colY += (item.qLines.length * 4.0) + 0.8;
 
-        doc.setFontSize(8.8);
+        doc.setFontSize(9.2);
         item.validOpts.forEach((optLines) => {
           doc.text(optLines, colX[col] + numIndent, colY);
-          colY += optLines.length * 3.8;
+          colY += optLines.length * 4.0;
         });
-        colY += 2.4;
+        colY += 2.5;
         pageMaxY = Math.max(pageMaxY, colY);
       });
 
@@ -839,7 +839,7 @@ export default function TeacherSoal() {
       doc.text("B. ESSAI / URAIAN", margin + 2.5, currentY);
       currentY += 6;
 
-      doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
       const dots = ".................................................................................................................................................................";
 
       essayQuestions.forEach((q, idx) => {
