@@ -812,6 +812,68 @@ export default function TeacherSoal() {
   // Menjaga struktur halaman tetap terisolasi dengan penomoran independen per mapel
   // ==========================================
 
+  // Helper: Deteksi & render teks campuran Arab-Latin via Canvas beresolusi tinggi (300+ DPI)
+  // karena font Helvetica bawaan jsPDF tidak mendukung huruf Arab/harakat/RTL
+  const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const renderMixedTextBlock = (text, maxWidthMm, fontSizePt, lineHeightMm) => {
+    if (typeof document === 'undefined') return null;
+    const PX_PER_MM = 12;
+    const fontPx = fontSizePt * 0.352778 * PX_PER_MM;
+    const fontSpec = `${fontPx.toFixed(1)}px "Segoe UI", Tahoma, "Traditional Arabic", Arial, sans-serif`;
+
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+    mCtx.font = fontSpec;
+    const maxWpx = maxWidthMm * PX_PER_MM;
+
+    const wrappedLines = [];
+    String(text || '').split('\n').forEach((para) => {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) {
+        wrappedLines.push('');
+        return;
+      }
+      let cur = words[0];
+      for (let i = 1; i < words.length; i++) {
+        const test = `${cur} ${words[i]}`;
+        if (mCtx.measureText(test).width <= maxWpx) {
+          cur = test;
+        } else {
+          wrappedLines.push(cur);
+          cur = words[i];
+        }
+      }
+      wrappedLines.push(cur);
+    });
+
+    const topPadMm = 1.6;
+    const bottomPadMm = 1.0;
+    const baselineOffsetMm = 2.6;
+    const lineCount = Math.max(1, wrappedLines.length);
+    const heightMm = topPadMm + lineCount * lineHeightMm + bottomPadMm;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(maxWidthMm * PX_PER_MM));
+    canvas.height = Math.max(1, Math.ceil(heightMm * PX_PER_MM));
+    const ctx = canvas.getContext('2d');
+    ctx.font = fontSpec;
+    ctx.fillStyle = '#141414';
+    ctx.textBaseline = 'alphabetic';
+
+    wrappedLines.forEach((line, i) => {
+      const yPx = (topPadMm + baselineOffsetMm + i * lineHeightMm) * PX_PER_MM;
+      ctx.fillText(line, 0, yPx);
+    });
+
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      widthMm: maxWidthMm,
+      heightMm,
+      baselineTopMm: topPadMm + baselineOffsetMm,
+      contentHeightMm: lineCount * lineHeightMm,
+    };
+  };
+
   // Helper: Ambil logo sekolah sesuai jenjang (TK / SD)
   const fetchLogoBase64 = async () => {
     const primaryUrl = activeGrade === 'TK' ? '/avatars/logo-tk.png' : '/avatars/logo.png';
@@ -948,19 +1010,39 @@ export default function TeacherSoal() {
           .replace(/\n[ \t]*\n+/g, '\n')
           .trim();
 
-        doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
         const numLabel = `${idx + 1}.`;
-        const qLines = doc.splitTextToSize(cleanQText, colW - numIndent);
+        const qHasArabic = ARABIC_CHAR_RE.test(cleanQText);
+        let qLines = null;
+        let qImage = null;
+        let qHeight = 0;
 
-        doc.setFontSize(9.2);
+        if (qHasArabic) {
+          qImage = renderMixedTextBlock(cleanQText, colW - numIndent, 9.5, 4.4);
+          qHeight = qImage ? qImage.contentHeightMm : 4.4;
+        }
+        if (!qImage) {
+          doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
+          qLines = doc.splitTextToSize(cleanQText, colW - numIndent);
+          qHeight = qLines.length * 4.0;
+        }
+
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9.2);
         const validOpts = ['a', 'b', 'c', 'd']
           .map((k) => ({ key: k, val: String(q.options?.[k] || '').trim() }))
           .filter((o) => o.val && o.val !== '-')
-          .map((o) => doc.splitTextToSize(`${o.key}. ${o.val}`, colW - numIndent - 2));
+          .map((o) => {
+            const optStr = `${o.key}. ${o.val}`;
+            if (ARABIC_CHAR_RE.test(optStr)) {
+              const optImg = renderMixedTextBlock(optStr, colW - numIndent - 2, 9.2, 4.4);
+              if (optImg) return { image: optImg, height: optImg.contentHeightMm };
+            }
+            const lines = doc.splitTextToSize(optStr, colW - numIndent - 2);
+            return { lines, height: lines.length * 4.0 };
+          });
 
-        const optsHeight = validOpts.reduce((sum, optLines) => sum + optLines.length * 4.0, 0);
-        const itemH = (qLines.length * 4.0) + 0.8 + optsHeight + 2.5;
-        return { numLabel, qLines, validOpts, itemH };
+        const optsHeight = validOpts.reduce((sum, opt) => sum + opt.height, 0);
+        const itemH = qHeight + 0.8 + optsHeight + 2.5;
+        return { numLabel, qLines, qImage, qHeight, validOpts, itemH };
       });
 
       // Hanya untuk sisa PG yang meluber ke halaman selanjutnya (startIdx > 0): bagi rata berdasarkan jumlah soal (kiri >= kanan)
@@ -1001,13 +1083,21 @@ export default function TeacherSoal() {
 
         doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(20);
         doc.text(item.numLabel, colX[col], colY);
-        doc.text(item.qLines, colX[col] + numIndent, colY);
-        colY += (item.qLines.length * 4.0) + 0.8;
+        if (item.qImage) {
+          doc.addImage(item.qImage.dataUrl, 'PNG', colX[col] + numIndent, colY - item.qImage.baselineTopMm, item.qImage.widthMm, item.qImage.heightMm);
+        } else {
+          doc.text(item.qLines, colX[col] + numIndent, colY);
+        }
+        colY += item.qHeight + 0.8;
 
         doc.setFontSize(9.2);
-        item.validOpts.forEach((optLines) => {
-          doc.text(optLines, colX[col] + numIndent, colY);
-          colY += optLines.length * 4.0;
+        item.validOpts.forEach((opt) => {
+          if (opt.image) {
+            doc.addImage(opt.image.dataUrl, 'PNG', colX[col] + numIndent, colY - opt.image.baselineTopMm, opt.image.widthMm, opt.image.heightMm);
+          } else {
+            doc.text(opt.lines, colX[col] + numIndent, colY);
+          }
+          colY += opt.height;
         });
         colY += 2.5;
         pageMaxY = Math.max(pageMaxY, colY);
@@ -1039,15 +1129,21 @@ export default function TeacherSoal() {
           .replace(/\n[ \t]*\n+/g, '\n')
           .trim();
         const numLabel = `${idx + 1}.`;
-        const lines = doc.splitTextToSize(cleanQText, contentW - 5.5);
-        const estH = (lines.length * 4.0) + 18;
+        const qImage = ARABIC_CHAR_RE.test(cleanQText) ? renderMixedTextBlock(cleanQText, contentW - 5.5, 9.5, 4.4) : null;
+        const lines = qImage ? null : doc.splitTextToSize(cleanQText, contentW - 5.5);
+        const textH = qImage ? qImage.contentHeightMm : lines.length * 4.0;
+        const estH = textH + 18;
         if (currentY + estH > 282) {
           doc.addPage();
           currentY = 14;
         }
         doc.text(numLabel, margin, currentY);
-        doc.text(lines, margin + 5.5, currentY);
-        currentY += (lines.length * 4.0) + 2.5;
+        if (qImage) {
+          doc.addImage(qImage.dataUrl, 'PNG', margin + 5.5, currentY - qImage.baselineTopMm, qImage.widthMm, qImage.heightMm);
+        } else {
+          doc.text(lines, margin + 5.5, currentY);
+        }
+        currentY += textH + 2.5;
 
         doc.text(dots, margin + 5.5, currentY);
         currentY += 6.5;

@@ -21,6 +21,8 @@ const TYPO_RULES = [
   [/\bkesini\b/gi, 'ke sini'],
   [/\bkesana\b/gi, 'ke sana'],
   [/\banalisa\b/gi, 'analisis'],
+  [/\bdibawah\b/gi, 'di bawah'],
+  [/\bdiatas\b/gi, 'di atas'],
 ];
 
 function matchCase(source, replacement) {
@@ -39,6 +41,8 @@ export function cleanExamText(raw, { isOption = false } = {}) {
     .replace(/[ \t]+/g, ' ')
     .replace(/\s+([,?!;:])/g, '$1')
     .replace(/([^\s(\["'“])(\()/g, '$1 $2')
+    .replace(/([a-zA-Z0-9])([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF])/g, '$1 $2')
+    .replace(/([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF])([a-zA-Z0-9])/g, '$1 $2')
     .replace(/\.{4,}/g, '...')
     .replace(/\.{2}(?!\.)/g, '...')
     .trim();
@@ -242,6 +246,7 @@ export async function parseDocxQuestions(arrayBuffer) {
 
   let section = 'pg';
   let sawFirstSectionOrQuestion = false;
+  let essayUsesNumbers = false;
   const parsed = [];
   let currentPg = null;
   let fixedCount = 0;
@@ -268,6 +273,7 @@ export async function parseDocxQuestions(arrayBuffer) {
     if (nextSec) {
       flushCurrentPg();
       section = nextSec;
+      if (nextSec === 'essay') essayUsesNumbers = false;
       sawFirstSectionOrQuestion = true;
       continue;
     }
@@ -299,15 +305,24 @@ export async function parseDocxQuestions(arrayBuffer) {
     if (section === 'essay') {
       flushCurrentPg();
       sawFirstSectionOrQuestion = true;
+      const hasEssayNum = Boolean(manualNumMatch || isDecimalNum);
+      if (hasEssayNum) essayUsesNumbers = true;
+
       const bodyRaw = manualNumMatch ? manualNumMatch[2] : trimmedRaw;
       const cleaned = bodyRaw.split('\n').map((l) => cleanExamText(l, { isOption: false })).join('\n');
       if (cleaned !== bodyRaw.trim()) fixedCount++;
-      parsed.push({
-        type: 'essay',
-        text: cleaned,
-        options: { a: '', b: '', c: '', d: '' },
-        correctAnswer: '',
-      });
+
+      const lastItem = parsed[parsed.length - 1];
+      if (!hasEssayNum && essayUsesNumbers && lastItem && lastItem.type === 'essay') {
+        lastItem.text = `${lastItem.text}\n${cleaned}`;
+      } else {
+        parsed.push({
+          type: 'essay',
+          text: cleaned,
+          options: { a: '', b: '', c: '', d: '' },
+          correctAnswer: '',
+        });
+      }
       continue;
     }
 
