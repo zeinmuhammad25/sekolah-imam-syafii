@@ -20,10 +20,12 @@ import {
   FileCheck,
   Check,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  Upload
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { mutateRow, fetchSchoolData } from '../../services/gsheet';
+import { parseDocxQuestions } from '../../utils/docxQuestionParser';
 import { ConfirmDialog } from './ModalKit';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -78,15 +80,24 @@ export default function TeacherSoal() {
   const [reorderMode, setReorderMode] = useState(false);
   const [orderDraft, setOrderDraft] = useState([]);
 
+  // Modal Import Soal dari Word (.docx)
+  const docxInputRef = useRef(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importDraft, setImportDraft] = useState([]);
+  const [importMeta, setImportMeta] = useState({ fileName: '', pgCount: 0, essayCount: 0, fixedCount: 0 });
+  const [isImportingSaving, setIsImportingSaving] = useState(false);
+
   // Sequence ref untuk isolasi agar hasil sync lama tidak menimpa state yang sedang diedit
   const writeSeqRef = useRef(0);
   const lastVersionRef = useRef(null);
   const editingRef = useRef(null);
   const reorderModeRef = useRef(false);
   const questionModalOpenRef = useRef(false);
+  const importModalOpenRef = useRef(false);
   useEffect(() => { editingRef.current = editingQuestion; }, [editingQuestion]);
   useEffect(() => { reorderModeRef.current = reorderMode; }, [reorderMode]);
   useEffect(() => { questionModalOpenRef.current = isQuestionModalOpen; }, [isQuestionModalOpen]);
+  useEffect(() => { importModalOpenRef.current = isImportModalOpen; }, [isImportModalOpen]);
 
   // Toast auto-dismiss
   useEffect(() => {
@@ -97,13 +108,13 @@ export default function TeacherSoal() {
 
   // 1. Load Data dari Server (Master Mapel, Folder Soal, dan Butir Soal)
   const loadAllData = async (showSilently = false) => {
-    if (showSilently && (savingRef.current || reorderModeRef.current || questionModalOpenRef.current)) return;
+    if (showSilently && (savingRef.current || reorderModeRef.current || questionModalOpenRef.current || importModalOpenRef.current)) return;
     const seq = writeSeqRef.current;
     if (!showSilently) setIsSyncing(true);
 
     try {
       const data = await fetchSchoolData();
-      if (showSilently && (seq !== writeSeqRef.current || savingRef.current || reorderModeRef.current || questionModalOpenRef.current)) return;
+      if (showSilently && (seq !== writeSeqRef.current || savingRef.current || reorderModeRef.current || questionModalOpenRef.current || importModalOpenRef.current)) return;
       if (showSilently && data && data._version != null && data._version === lastVersionRef.current) return;
       if (data && data._version != null) lastVersionRef.current = data._version;
 
@@ -622,6 +633,174 @@ export default function TeacherSoal() {
     } catch (err) {
       setNotify({ type: 'error', title: 'Kesalahan', message: String(err) });
     } finally {
+      setIsSyncing(false);
+      savingRef.current = false;
+    }
+  };
+
+  // Handler Pilih File Word (.docx) untuk Import Massal
+  const handleSelectDocxFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (docxInputRef.current) docxInputRef.current.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      setNotify({
+        type: 'error',
+        title: 'Format Tidak Didukung',
+        message: 'Silakan pilih file Microsoft Word berformat .docx.',
+      });
+      return;
+    }
+
+    try {
+      const ab = await file.arrayBuffer();
+      const result = await parseDocxQuestions(ab);
+      if (!result.questions || result.questions.length === 0) {
+        setNotify({
+          type: 'warning',
+          title: 'Soal Tidak Ditemukan',
+          message: 'Tidak ada butir soal PG atau Esai yang berhasil dibaca dari file tersebut.',
+        });
+        return;
+      }
+
+      setImportDraft(
+        result.questions.map((q, idx) => ({
+          tempId: `imp-${Date.now()}-${idx}`,
+          type: q.type || 'pg',
+          text: q.text || '',
+          options: {
+            a: q.options?.a || '',
+            b: q.options?.b || '',
+            c: q.options?.c || '',
+            d: q.options?.d || '',
+          },
+          correctAnswer: q.type === 'essay' ? '' : String(q.correctAnswer || 'a').toLowerCase(),
+        }))
+      );
+      setImportMeta({
+        fileName: file.name,
+        pgCount: result.stats.pgCount,
+        essayCount: result.stats.essayCount,
+        fixedCount: result.stats.fixedCount,
+      });
+      setIsImportModalOpen(true);
+    } catch (err) {
+      console.error('Import DOCX error:', err);
+      setNotify({
+        type: 'error',
+        title: 'Gagal Membaca File Word',
+        message: String(err.message || err),
+      });
+    }
+  };
+
+  // Eksekusi Simpan Hasil Import (.docx) dalam 1 Batch ke D1
+  const handleSaveImportedQuestions = async () => {
+    if (!importDraft.length || savingRef.current) return;
+
+    for (let i = 0; i < importDraft.length; i++) {
+      const q = importDraft[i];
+      if (!String(q.text || '').trim()) {
+        setNotify({ type: 'error', title: 'Teks Kosong', message: `Soal urutan ke-${i + 1} masih kosong.` });
+        return;
+      }
+      if (q.type !== 'essay') {
+        const opts = q.options || {};
+        if (!String(opts.a || '').trim() || !String(opts.b || '').trim() || !String(opts.c || '').trim()) {
+          setNotify({
+            type: 'error',
+            title: 'Pilihan Belum Lengkap',
+            message: `Soal PG urutan ke-${i + 1} harus memiliki minimal pilihan A, B, dan C.`,
+          });
+          return;
+        }
+        const key = String(q.correctAnswer || 'a').toLowerCase();
+        if (!String(opts[key] || '').trim()) {
+          setNotify({
+            type: 'error',
+            title: 'Kunci Jawaban Kosong',
+            message: `Kunci jawaban soal PG urutan ke-${i + 1} (${key.toUpperCase()}) menunjuk pilihan yang kosong.`,
+          });
+          return;
+        }
+      }
+    }
+
+    savingRef.current = true;
+    writeSeqRef.current += 1;
+    setIsImportingSaving(true);
+    setIsSyncing(true);
+
+    try {
+      const subjectName = activeSubjectObj?.nama || currentClassSubjects[0]?.nama || '';
+      const physicalFolderId = (!activeExamFolder || activeExamFolder.startsWith('auto:'))
+        ? await ensurePhysicalFolder(subjectName)
+        : String(activeExamFolder);
+
+      if (activeExamFolder !== physicalFolderId) {
+        setActiveExamFolder(physicalFolderId);
+      }
+
+      const ops = importDraft.map((q) => {
+        const isEssay = q.type === 'essay';
+        const opts = q.options || {};
+        return {
+          action: 'add',
+          sheetName: 'Questions',
+          row: {
+            folderId: physicalFolderId,
+            text: q.text.trim(),
+            optionA: isEssay ? '' : String(opts.a || '').trim(),
+            optionB: isEssay ? '' : String(opts.b || '').trim(),
+            optionC: isEssay ? '' : String(opts.c || '').trim(),
+            optionD: isEssay ? '' : String(opts.d || '').trim(),
+            correctAnswer: isEssay ? '' : String(q.correctAnswer || 'a').toLowerCase(),
+            type: q.type || 'pg',
+          },
+        };
+      });
+
+      const res = await mutateRow({ action: 'batch', ops });
+      if (res.success && Array.isArray(res.results)) {
+        const addedItems = ops.map((op, i) => ({
+          id: String(res.results[i]?.id || `tmp-${Date.now()}-${i}`),
+          text: op.row.text,
+          options: {
+            a: op.row.optionA,
+            b: op.row.optionB,
+            c: op.row.optionC,
+            d: op.row.optionD,
+          },
+          correctAnswer: op.row.correctAnswer,
+          type: op.row.type,
+          updatedAt: res.results[i]?.updatedAt,
+        }));
+
+        setQuestions((prev) => ({
+          ...prev,
+          [physicalFolderId]: [...(prev[physicalFolderId] || []), ...addedItems],
+        }));
+
+        setIsImportModalOpen(false);
+        setImportDraft([]);
+        setNotify({
+          type: 'success',
+          title: 'Import Berhasil',
+          message: `${addedItems.length} butir soal berhasil dimasukkan ke ${subjectName} (Kelas ${activeGrade}).`,
+        });
+      } else {
+        setNotify({
+          type: 'error',
+          title: 'Gagal Menyimpan Import',
+          message: res.error || 'Gagal menyimpan butir soal ke server.',
+        });
+      }
+    } catch (err) {
+      setNotify({ type: 'error', title: 'Kesalahan Sistem', message: String(err.message || err) });
+    } finally {
+      setIsImportingSaving(false);
       setIsSyncing(false);
       savingRef.current = false;
     }
@@ -1390,6 +1569,24 @@ export default function TeacherSoal() {
               <span className="hidden sm:inline">Segarkan</span>
             </button>
 
+            {/* Input File Hidden & Tombol Import Word (.docx) */}
+            <input
+              ref={docxInputRef}
+              type="file"
+              accept=".docx"
+              className="hidden"
+              onChange={handleSelectDocxFile}
+            />
+            <button
+              type="button"
+              onClick={() => docxInputRef.current?.click()}
+              disabled={!activeSubjectObj}
+              className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-40 flex-1 sm:flex-initial"
+              title="Import butir soal langsung dari file Word (.docx)"
+            >
+              <Upload size={14} /> <span className="whitespace-nowrap">Import .docx</span>
+            </button>
+
             {/* Tombol Buat Soal Baru */}
             <button
               onClick={handleOpenNewQuestion}
@@ -2017,6 +2214,163 @@ export default function TeacherSoal() {
                     )}
                   </button>
                 </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Preview & Edit Hasil Import Word (.docx) */}
+      <AnimatePresence>
+        {isImportModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[260] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.95, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 16 }}
+              className="bg-white rounded-3xl w-full max-w-4xl p-5 sm:p-6 shadow-2xl border border-slate-100 flex flex-col max-h-[92vh]"
+            >
+              <div className="flex items-start justify-between border-b border-slate-100 pb-4 shrink-0 gap-3">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                    <Upload size={18} className="text-emerald-600" /> Preview Import Word (.docx)
+                  </h3>
+                  <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                    File: <span className="text-slate-800 font-bold">{importMeta.fileName}</span> • Target: <span className="text-secondary font-black">{activeSubjectObj?.nama} ({activeGrade})</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !isImportingSaving && setIsImportModalOpen(false)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 py-3 text-[11px] font-bold border-b border-slate-100 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                  Total: {importDraft.length} soal
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  PG: {importDraft.filter((x) => x.type === 'pg').length}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+                  Esai: {importDraft.filter((x) => x.type === 'essay').length}
+                </span>
+                {importMeta.fixedCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    {importMeta.fixedCount} bagian dirapikan dari typo/spasi
+                  </span>
+                )}
+                <span className="text-slate-400 ml-auto">
+                  Default kunci PG: A (klik huruf untuk ubah)
+                </span>
+              </div>
+
+              <div className="overflow-y-auto py-4 space-y-3 pr-1 flex-grow">
+                {importDraft.map((item, idx) => (
+                  <div key={item.tempId} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-slate-800">#{idx + 1}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                          item.type === 'essay' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {item.type === 'essay' ? 'Esai' : 'Pilihan Ganda'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setImportDraft((prev) => prev.filter((x) => x.tempId !== item.tempId))}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition-all"
+                        title="Hapus soal ini dari daftar import"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      value={item.text}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setImportDraft((prev) => prev.map((x) => (x.tempId === item.tempId ? { ...x, text: val } : x)));
+                      }}
+                      className="w-full bg-white border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-secondary"
+                    />
+
+                    {item.type === 'pg' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {['a', 'b', 'c', 'd'].map((k) => {
+                          const isKey = item.correctAnswer === k;
+                          return (
+                            <div key={k} className={`flex items-center gap-2 p-1.5 rounded-xl border bg-white ${
+                              isKey ? 'border-emerald-400 ring-1 ring-emerald-400/30' : 'border-slate-200'
+                            }`}>
+                              <button
+                                type="button"
+                                onClick={() => setImportDraft((prev) => prev.map((x) => (x.tempId === item.tempId ? { ...x, correctAnswer: k } : x)))}
+                                className={`w-6 h-6 rounded-full text-[11px] font-black uppercase shrink-0 flex items-center justify-center transition-all ${
+                                  isKey ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                }`}
+                                title="Klik untuk jadikan kunci jawaban"
+                              >
+                                {k}
+                              </button>
+                              <input
+                                type="text"
+                                placeholder={k === 'd' ? 'Opsional (kosongkan jika 3 opsi)' : `Pilihan ${k.toUpperCase()}`}
+                                value={item.options[k] || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setImportDraft((prev) =>
+                                    prev.map((x) =>
+                                      x.tempId === item.tempId
+                                        ? { ...x, options: { ...x.options, [k]: val } }
+                                        : x
+                                    )
+                                  );
+                                }}
+                                className="w-full text-xs font-semibold text-slate-800 outline-none bg-transparent"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-slate-100 pt-4 flex items-center justify-end gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsImportModalOpen(false)}
+                  disabled={isImportingSaving}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition-all disabled:opacity-40"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveImportedQuestions}
+                  disabled={isImportingSaving || importDraft.length === 0}
+                  className="px-5 py-2 rounded-xl bg-secondary text-white font-black text-xs uppercase tracking-wider hover:brightness-95 shadow-md shadow-secondary/20 transition-all flex items-center gap-2 disabled:opacity-40"
+                >
+                  {isImportingSaving ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>Menyimpan ke Bank Soal…</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={15} />
+                      <span>Simpan {importDraft.length} Soal ke Bank Soal</span>
+                    </>
+                  )}
+                </button>
               </div>
             </motion.div>
           </motion.div>
