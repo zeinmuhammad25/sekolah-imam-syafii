@@ -653,27 +653,39 @@ export default function TeacherSoal() {
     }
   };
 
-  // Helper: Cetak Kop Resmi Sekolah Ringkas (3 Baris agar Hemat Kertas)
+  // Helper: Cetak Kop Resmi Sekolah Ringkas (Alamat untuk TK & SD, NPSN & NSS untuk SD, judul ujian di bawah garis kop)
   const drawOfficialHeader = (doc, { margin, PAGE_W, logoData, schoolName, subjectTitle, grade, modeTitle }) => {
+    const isSd = String(grade || '').toUpperCase() !== 'TK';
     if (logoData) {
-      try { doc.addImage(logoData, 'PNG', margin, 8.5, 15, 15); } catch (e) {}
+      try { doc.addImage(logoData, 'PNG', margin, 8, 17, 17); } catch (e) {}
     }
     doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(80);
-    doc.text("YAYASAN NASHIRUS SUNNAH PERCUT", PAGE_W / 2, 12, { align: "center" });
+    doc.text("YAYASAN NASHIRUS SUNNAH PERCUT", PAGE_W / 2, 11.5, { align: "center" });
     doc.setFontSize(12); doc.setTextColor(20);
-    doc.text(schoolName, PAGE_W / 2, 17.5, { align: "center" });
-    doc.setFontSize(9.5); doc.setTextColor(40);
-    doc.text(modeTitle, PAGE_W / 2, 22.5, { align: "center" });
+    doc.text(schoolName, PAGE_W / 2, 17, { align: "center" });
 
-    doc.setDrawColor(20); doc.setLineWidth(0.6); doc.line(margin, 25.5, PAGE_W - margin, 25.5);
-    doc.setLineWidth(0.2); doc.line(margin, 26.5, PAGE_W - margin, 26.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(85);
+    doc.text("Alamat : Jalan Lembaga, Dusun II Desa Tanjung Rejo  Kode Pos : 20371", PAGE_W / 2, 21, { align: "center" });
 
-    if (modeTitle !== "ASESMEN SUMATIF SEMESTER GANJIL") {
-      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(70);
-      doc.text(`${subjectTitle}  •  Kelas ${grade}`, PAGE_W / 2, 31.5, { align: "center" });
-      return 36;
+    let lineY = 24;
+    if (isSd) {
+      doc.text("NPSN : 70059421   NSS : 102070106321", PAGE_W / 2, 24.5, { align: "center" });
+      lineY = 27.5;
     }
-    return 29.5;
+
+    doc.setDrawColor(20); doc.setLineWidth(0.6); doc.line(margin, lineY, PAGE_W - margin, lineY);
+    doc.setLineWidth(0.2); doc.line(margin, lineY + 1, PAGE_W - margin, lineY + 1);
+
+    const titleY = lineY + 6;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10.5); doc.setTextColor(20);
+    doc.text(modeTitle, PAGE_W / 2, titleY, { align: "center" });
+
+    if (modeTitle !== "Asesmen Sumatif Akhir Semester Ganjil") {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(70);
+      doc.text(`${subjectTitle}  •  Kelas ${grade}`, PAGE_W / 2, titleY + 5, { align: "center" });
+      return titleY + 9.5;
+    }
+    return titleY + 3.5;
   };
 
   // Helper: Render Lembar Soal Siswa (Layout Hemat Kertas 2 Kolom PG & Siap Timbal-Balik)
@@ -688,7 +700,7 @@ export default function TeacherSoal() {
 
     let currentY = drawOfficialHeader(doc, {
       margin, PAGE_W, logoData, schoolName, subjectTitle, grade,
-      modeTitle: "ASESMEN SUMATIF SEMESTER GANJIL"
+      modeTitle: "Asesmen Sumatif Akhir Semester Ganjil"
     });
 
     // Kotak Identitas & Nilai Ringkas
