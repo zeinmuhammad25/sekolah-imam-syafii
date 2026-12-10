@@ -77,6 +77,44 @@ export const submitPPDBForm = async (formData) => {
   }
 };
 
+// Angket Orang Tua & Penjajakan Infak Pendidikan
+export const submitParentSurvey = async (formData) => {
+  try {
+    const res = await fetch('/api/survey', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formData),
+    });
+    return await safeJsonParse(res);
+  } catch (error) {
+    console.error('Error submitting parent survey:', error);
+    return { success: false, error: 'Gagal terhubung ke server. Periksa koneksi internet Anda.' };
+  }
+};
+
+export const getParentSurveys = async () => {
+  try {
+    const res = await fetch('/api/survey', { credentials: 'same-origin' });
+    return await safeJsonParse(res);
+  } catch (error) {
+    console.error('Error fetching parent surveys:', error);
+    return { success: false, error: error.message, surveys: [] };
+  }
+};
+
+export const deleteParentSurvey = async (id) => {
+  try {
+    const res = await fetch(`/api/survey?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    return await safeJsonParse(res);
+  } catch (error) {
+    console.error('Error deleting parent survey:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 // Admin: tambah/edit/hapus/reorder baris (Gallery/Teachers/News/Videos/Students/
 // QuestionFolders/Questions/ReportPeriods/ReportGrades/ReportAspects/ReportExtras).
 // Wajib login (sesi lewat cookie HttpOnly) -- lihat functions/api/row.js.

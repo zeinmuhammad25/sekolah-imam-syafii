@@ -27,7 +27,8 @@ import {
   KeyRound,
   ShieldAlert,
   ArrowLeft,
-  QrCode
+  QrCode,
+  ClipboardList
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -137,6 +138,7 @@ export default function TeacherLayout({ children }) {
 
   // Helper cek izin akses
   const hasPermission = (permKey) => {
+    if (permKey === 'angket') return true; // semua guru yang sudah login dapat mengakses Rekap Angket Orang Tua
     if (!currentUser) return true; // toleran saat sesi dimuat
     if (currentUser.role === 'superadmin') return true;
 
@@ -163,6 +165,14 @@ export default function TeacherLayout({ children }) {
       icon: LayoutDashboard,
       path: '/dashboard-guru',
       perm: 'dashboard',
+    },
+    {
+      type: 'item',
+      id: 'angket',
+      name: 'Angket Orang Tua',
+      icon: ClipboardList,
+      path: '/dashboard-guru/angket',
+      perm: 'angket',
     },
     {
       type: 'group',
