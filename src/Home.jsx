@@ -21,7 +21,6 @@ const navigation = mainNavigation
 // Angka kepercayaan di hero — konten statis, tidak perlu dari sheet
 const heroStats = [
   { value: '2019', label: 'Tahun Berdiri' },
-  { value: '100%', label: 'Gratis Biaya' },
   { value: '3 Juz', label: 'Target Tahfidz SD' },
   { value: '2', label: 'Jenjang TK & SD' },
 ]
@@ -51,7 +50,6 @@ const flyerContent = {
     "Mengajarkan ilmu pengetahuan umum yang berguna untuk dunia dan akhirat."
   ],
   advantages: [
-    "Gratis Biaya Pendidikan Sampai Tamat.",
     "Pembelajaran agama & karakter berfokus pada Al-Qur'an & As-Sunnah.",
     "Ilmu Pengetahuan Umum sesuai Kurikulum Merdeka."
   ],
@@ -291,7 +289,7 @@ export default function Home() {
         <div className="running-text-container">
           <div className="running-text flex items-center gap-4 tracking-wide">
             <span className="inline-block w-1.5 h-1.5 bg-forest rounded-full" />
-            INFO PPDB: {sheetData?.Announcements?.find(a => a.active === 'Yes')?.text || 'PENDAFTARAN SISWA BARU (SD & TK) TAHUN AJARAN 2026/2027 TELAH DIBUKA! GRATIS BIAYA PENDIDIKAN.'}
+            INFO PPDB: {sheetData?.Announcements?.find(a => a.active === 'Yes')?.text || 'PENDAFTARAN SISWA BARU (SD & TK) TAHUN AJARAN 2026/2027 TELAH DIBUKA!'}
             <span className="inline-block w-1.5 h-1.5 bg-forest rounded-full" />
           </div>
         </div>
@@ -434,7 +432,6 @@ export default function Home() {
                     <span className="px-2 py-0.5 rounded-full bg-secondary/20 text-secondary-light text-[9px] font-black tracking-wider uppercase border border-secondary/30">
                       ★ PPDB TA 2026/2027
                     </span>
-                    <span className="text-[10px] text-ivory/70 font-semibold">• Bebas Biaya</span>
                   </div>
                   <h4 className="font-display font-bold text-base text-ivory leading-snug">
                     Penerimaan Murid Baru
@@ -579,13 +576,10 @@ export default function Home() {
                 <button onClick={() => setIsPPDBOpen(true)} className="w-full sm:w-auto bg-primary text-ivory px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-3 hover:bg-forest transition-all shadow-xl shadow-primary/20 active:scale-95 tracking-wide">
                   Daftar Sekarang <ArrowRight size={18} />
                 </button>
-                <div className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-4 bg-secondary/5 text-primary rounded-xl font-bold text-sm border border-secondary/30 whitespace-nowrap">
-                  <CheckCircle2 size={16} className="text-secondary" /> Gratis Biaya Pendidikan
-                </div>
               </div>
 
               {/* Trust stats */}
-              <div className="grid grid-cols-4 gap-2 md:gap-4 max-w-lg border-t border-secondary/30 pt-7">
+              <div className="grid grid-cols-3 gap-3 md:gap-6 max-w-md border-t border-secondary/30 pt-7">
                 {heroStats.map((s) => (
                   <div key={s.label}>
                     <div className="font-display text-2xl md:text-4xl font-semibold text-primary leading-none">{s.value}</div>
@@ -626,11 +620,11 @@ export default function Home() {
           <div className="container mx-auto px-5 md:px-6">
             <SectionDivider />
             <SectionHeading eyebrow="Kenapa Kami" title="Keunggulan Sekolah" center />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6">
               {flyerContent.advantages.map((text, i) => (
                 <div key={i} className="p-8 bg-ivory rounded-2xl border border-primary/10 hover:border-secondary/40 hover:-translate-y-1 transition-all">
                   <div className="w-14 h-14 bg-secondary/10 text-secondary rounded-2xl flex items-center justify-center mb-6 text-2xl">
-                    {i === 0 ? "💰" : i === 1 ? "📖" : "🎓"}
+                    {i === 0 ? "📖" : "🎓"}
                   </div>
                   <h3 className="font-display text-xl font-semibold text-primary leading-snug">{text}</h3>
                 </div>
