@@ -5,6 +5,7 @@ import {
   Volume2,
   RefreshCw,
   ArrowLeft,
+  ArrowUp,
   Search,
   ChevronRight,
 } from 'lucide-react';
@@ -246,10 +247,12 @@ export function SurahSequentialPlayer({ config, reciterId, onBack }) {
       if (cancelled) return;
       if (activeIdx + 1 < ayahsToPlay.length) {
         setActiveIdx((i) => i + 1);
-      } else if (loopSurah) {
-        setActiveIdx(0);
       } else {
-        setIsPlaying(false);
+        setActiveIdx(0);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (!loopSurah) {
+          setIsPlaying(false);
+        }
       }
     };
 
@@ -379,6 +382,17 @@ export function SurahSequentialPlayer({ config, reciterId, onBack }) {
             </button>
           );
         })}
+
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white hover:bg-emerald-50 text-primary border-2 border-primary/25 shadow-sm text-xs sm:text-sm font-bold transition-all active:scale-95"
+          >
+            <ArrowUp size={15} />
+            <span>Kembali ke Atas</span>
+          </button>
+        </div>
       </div>
     </div>
   );
