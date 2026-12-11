@@ -18,6 +18,7 @@ import {
   Layers,
   SlidersHorizontal,
   Heart,
+  Maximize2,
 } from 'lucide-react';
 import {
   JUZ30_SURAHS,
@@ -38,6 +39,17 @@ import {
   loadLocalProgress,
   saveLocalProgress,
 } from './utils/murajaahGameEngine';
+import {
+  IqraFullscreenShell,
+  IqraSlideView,
+  IqraBalloonGame,
+  IqraMysteryBoxView,
+  IqraTracingView,
+} from './components/game/IqraPlayModes';
+import {
+  SurahSelectorView,
+  SurahSequentialPlayer,
+} from './components/game/SurahPlayerView';
 
 const QUESTION_COUNTS = [5, 8, 10];
 const ARABIC_FONT = { fontFamily: "'Amiri', 'Traditional Arabic', Georgia, serif" };
@@ -68,6 +80,11 @@ const MODE_VISUALS = {
     cardClass: 'border-rose-200 bg-gradient-to-br from-rose-50/80 via-amber-50/50 to-white hover:border-rose-400',
     badgeClass: 'bg-rose-500 text-white',
   },
+  dengar_surah: {
+    emoji: '🎧',
+    cardClass: 'border-teal-200 bg-gradient-to-br from-teal-50/80 to-white hover:border-teal-400',
+    badgeClass: 'bg-teal-600 text-white',
+  },
 };
 
 export default function MurajaahGame() {
@@ -76,6 +93,7 @@ export default function MurajaahGame() {
 
   const activeModeObj = modeSlug ? findModeBySlug(modeSlug) : null;
   const isIqraMode = activeModeObj?.id === 'iqra';
+  const isDengarSurahMode = activeModeObj?.id === 'dengar_surah';
   const activeIqraPack = isIqraMode && stage ? IQRA_PACKS.find((p) => p.id === stage) || null : null;
 
   const [progress, setProgress] = useState(() => loadLocalProgress());
@@ -103,11 +121,11 @@ export default function MurajaahGame() {
   const [puzzleMistakes, setPuzzleMistakes] = useState(0);
   const [wrongCardId, setWrongCardId] = useState(null);
 
-  // State khusus Mode Iqra Eksplorasi & Slide
+  // State khusus Mode Iqra Eksplorasi, Layar Penuh & Dengar Surah
   const [activeIqraCardId, setActiveIqraCardId] = useState(null);
-  const [slideLetterIdx, setSlideLetterIdx] = useState(0);
-  const [slideRepeat, setSlideRepeat] = useState(1);
-  const [slidePlaying, setSlidePlaying] = useState(true);
+  const [iqraExploreFullscreen, setIqraExploreFullscreen] = useState(false);
+  const [iqraQuizFullscreen, setIqraQuizFullscreen] = useState(false);
+  const [surahPlayerConfig, setSurahPlayerConfig] = useState(null);
 
   // Result state
   const [lastEarnedStars, setLastEarnedStars] = useState(0);
@@ -115,13 +133,22 @@ export default function MurajaahGame() {
 
   // Audio player tunggal agar tidak tumpang tindih
   const audioRef = useRef(null);
+  const iqraAudioTokenRef = useRef(0);
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const [audioError, setAudioError] = useState('');
 
   const stopAudio = () => {
+    iqraAudioTokenRef.current += 1;
     if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
+      try {
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      } catch {
+        /* skip */
+      }
+      audioRef.current = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch { /* skip */ }
@@ -138,6 +165,8 @@ export default function MurajaahGame() {
   useEffect(() => {
     stopAudio();
     setAudioError('');
+    setIqraExploreFullscreen(false);
+    setIqraQuizFullscreen(false);
   }, [modeSlug, stage, subStage]);
 
   if (modeSlug && !activeModeObj) {
@@ -147,10 +176,14 @@ export default function MurajaahGame() {
     return <Navigate to="/game/iqra" replace />;
   }
 
-  const isPlayingStage = isIqraMode ? subStage === 'main' : stage === 'main';
-  const isResultStage = isIqraMode ? subStage === 'hasil' : stage === 'hasil';
+  const isPlayingStage = isIqraMode ? subStage === 'main' : !isDengarSurahMode && stage === 'main';
+  const isResultStage = isIqraMode ? subStage === 'hasil' : !isDengarSurahMode && stage === 'hasil';
   const isExploreIqraStage = isIqraMode && Boolean(activeIqraPack) && subStage === 'eksplorasi';
   const isSlideIqraStage = isIqraMode && Boolean(activeIqraPack) && subStage === 'slide';
+  const isBalonIqraStage = isIqraMode && Boolean(activeIqraPack) && subStage === 'balon';
+  const isKadoIqraStage = isIqraMode && Boolean(activeIqraPack) && subStage === 'kado';
+  const isJejakIqraStage = isIqraMode && Boolean(activeIqraPack) && subStage === 'jejak';
+  const isDengarSurahPlayStage = isDengarSurahMode && stage === 'main';
   const effectiveIqraPackId = activeIqraPack?.id || selectedIqraPack;
 
   useEffect(() => {
@@ -162,7 +195,10 @@ export default function MurajaahGame() {
         { replace: true }
       );
     }
-  }, [isPlayingStage, isResultStage, questions.length, activeModeObj, isIqraMode, activeIqraPack, navigate]);
+    if (isDengarSurahPlayStage && !surahPlayerConfig) {
+      navigate('/game/dengar-surah', { replace: true });
+    }
+  }, [isPlayingStage, isResultStage, isDengarSurahPlayStage, surahPlayerConfig, questions.length, activeModeObj, isIqraMode, activeIqraPack, navigate]);
 
   const playAyahAudio = (surahNumber, ayahNumber, audioTag) => {
     setAudioError('');
@@ -213,11 +249,13 @@ export default function MurajaahGame() {
   const currentQuestion = questions[currentIdx] || null;
   const iqraExploreData = useMemo(() => resolveIqraLetters(effectiveIqraPackId), [effectiveIqraPackId]);
 
-  // Selalu gunakan rekaman audio MP3 Hijaiyah asli (termasuk Iqra 1) & tunggu selesai sebelum lanjut
-  const playIqraPromptAudio = (letterId, spokenText, onFinished) => {
+  // Selalu gunakan rekaman audio MP3/M4A Hijaiyah asli (bedakan Iqra 1 Fathah vs Langkah 1-4) & cegah 2 suara beradu
+  const playIqraPromptAudio = (letterId, spokenText, onFinished, useFathah = iqraExploreData.pack.useFathah) => {
+    stopAudio();
+    const myToken = ++iqraAudioTokenRef.current;
     let finishedCalled = false;
     const notifyDone = () => {
-      if (finishedCalled) return;
+      if (finishedCalled || iqraAudioTokenRef.current !== myToken) return;
       finishedCalled = true;
       if (typeof onFinished === 'function') onFinished();
     };
@@ -228,18 +266,19 @@ export default function MurajaahGame() {
     }
 
     if (letterId) {
-      stopAudio();
       try {
-        const audio = new Audio(getIqraAudioUrl(letterId));
+        const audio = new Audio(getIqraAudioUrl(letterId, useFathah));
         audioRef.current = audio;
         audio.onended = () => notifyDone();
         audio.onerror = () => {
+          if (iqraAudioTokenRef.current !== myToken) return;
           speakIqraSound(spokenText, true);
           setTimeout(notifyDone, 1200);
         };
         const p = audio.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => {
+          p.catch((err) => {
+            if (iqraAudioTokenRef.current !== myToken || err?.name === 'AbortError') return;
             speakIqraSound(spokenText, true);
             setTimeout(notifyDone, 1200);
           });
@@ -249,48 +288,18 @@ export default function MurajaahGame() {
         // fallback ke TTS
       }
     }
-    speakIqraSound(spokenText, true);
-    setTimeout(notifyDone, 1200);
+    if (iqraAudioTokenRef.current === myToken) {
+      speakIqraSound(spokenText, true);
+      setTimeout(notifyDone, 1200);
+    }
   };
 
-  // Mode Slide Otomatis Iqra: putar suara sampai tuntas + jeda tenang 2.2 detik, ulang 3x per huruf
+  // (Slide loop timer kini ditangani di dalam IqraSlideView)
   useEffect(() => {
-    if (!isSlideIqraStage) return undefined;
-    const letters = iqraExploreData.letters;
-    if (!letters.length || !slidePlaying) return undefined;
-
-    let cancelled = false;
-    let pauseTimer = null;
-    let safetyTimer = null;
-
-    const currentLetter = letters[slideLetterIdx % letters.length];
-    const label = iqraExploreData.pack.useFathah ? currentLetter.fathahRead : currentLetter.name;
-
-    const advanceSlide = () => {
-      if (cancelled) return;
-      clearTimeout(safetyTimer);
-      pauseTimer = setTimeout(() => {
-        if (cancelled) return;
-        if (slideRepeat < 3) {
-          setSlideRepeat((r) => r + 1);
-        } else {
-          setSlideRepeat(1);
-          setSlideLetterIdx((idx) => (idx + 1) % letters.length);
-        }
-      }, 2200);
-    };
-
-    // Fallback pengaman jika audio gagal memuat/onended tidak terpanggil
-    safetyTimer = setTimeout(advanceSlide, 5000);
-    playIqraPromptAudio(currentLetter.id, label, advanceSlide);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(pauseTimer);
-      clearTimeout(safetyTimer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSlideIqraStage, slidePlaying, slideLetterIdx, slideRepeat, iqraExploreData, progress.sfxEnabled]);
+    if (isDengarSurahPlayStage && !surahPlayerConfig) {
+      navigate('/game/dengar-surah', { replace: true });
+    }
+  }, [isDengarSurahPlayStage, surahPlayerConfig, navigate]);
 
   // Auto-play audio saat soal baru muncul
   useEffect(() => {
@@ -307,13 +316,19 @@ export default function MurajaahGame() {
           `prompt-${currentQuestion.uid}`
         );
       }, 260);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        stopAudio();
+      };
     }
     if (currentQuestion.mode === 'iqra') {
       const timer = setTimeout(() => {
         playIqraPromptAudio(currentQuestion.targetId, `Cari huruf ${currentQuestion.targetLabel}`);
       }, 220);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        stopAudio();
+      };
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -585,38 +600,56 @@ export default function MurajaahGame() {
                 </div>
               </div>
 
-              {/* Pengaturan Audio & Qari (Fit Mobile) */}
-              <div className="bg-white rounded-3xl p-3.5 sm:p-4 border-2 border-slate-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <Volume2 size={18} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Qari Murottal</p>
-                    <select
-                      value={progress.reciterId}
-                      onChange={(e) => updateProgressSetting({ reciterId: e.target.value })}
-                      className="w-full max-w-full mt-0.5 text-xs sm:text-sm font-bold text-primary bg-transparent outline-none cursor-pointer truncate"
-                    >
-                      {RECITERS.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+              {/* Pengaturan Audio & Qari (Fit Mobile & Deskripsi Jelas) */}
+              {(() => {
+                const activeReciter = RECITERS.find((r) => r.id === progress.reciterId) || RECITERS[0];
+                return (
+                  <div className="bg-white rounded-3xl p-4 sm:p-5 border-2 border-slate-100 shadow-sm space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                          <Volume2 size={19} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-[11px] font-black text-primary uppercase tracking-wider">
+                              Qari Murottal
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                              3 Pilihan Qari Tersedia
+                            </span>
+                          </div>
+                          <select
+                            aria-label="Pilih Qari Murottal"
+                            value={progress.reciterId}
+                            onChange={(e) => updateProgressSetting({ reciterId: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-50 hover:bg-emerald-50/40 border-2 border-slate-200 focus:border-primary text-xs sm:text-sm font-bold text-primary outline-none cursor-pointer transition-colors"
+                          >
+                            {RECITERS.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name} — {r.desc}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                            <span className="font-bold text-primary">{activeReciter.name}:</span> {activeReciter.desc}. Ketuk dropdown di atas untuk memilih salah satu dari 3 Qari murottal (Al-Husary, Alafasy, atau Al-Minshawi).
+                          </p>
+                        </div>
+                      </div>
 
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(progress.autoPlayAudio)}
-                    onChange={(e) => updateProgressSetting({ autoPlayAudio: e.target.checked })}
-                    className="w-4 h-4 accent-primary rounded"
-                  />
-                  <span className="text-xs font-bold text-slate-700">Auto-Play Suara Ayat</span>
-                </label>
-              </div>
+                      <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 shrink-0 self-start sm:self-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(progress.autoPlayAudio)}
+                          onChange={(e) => updateProgressSetting({ autoPlayAudio: e.target.checked })}
+                          className="w-4 h-4 accent-primary rounded"
+                        />
+                        <span className="text-xs font-bold text-slate-700">Auto-Play Suara Ayat</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Daftar 5 Mode Permainan Ceria */}
               <section className="space-y-3">
@@ -757,25 +790,65 @@ export default function MurajaahGame() {
                     </h3>
                   </div>
 
-                  {/* 3 Pilihan Aktivitas Balita (Direct ke halaman masing-masing) */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* 6 Pilihan Aktivitas Balita (Direct ke halaman masing-masing) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.98 }}
-                      onClick={() => {
-                        setSlideLetterIdx(0);
-                        setSlideRepeat(1);
-                        setSlidePlaying(true);
-                        navigate(`/game/iqra/${activeIqraPack.id}/slide`);
-                      }}
-                      className="p-5 rounded-3xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white text-left shadow-md border-b-4 border-indigo-800/40 transition-all space-y-2"
+                      onClick={() => navigate(`/game/iqra/${activeIqraPack.id}/slide`)}
+                      className="p-5 rounded-3xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white text-left shadow-md border-b-4 border-indigo-800/40 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
-                        Putar Otomatis (3x Ulang)
+                        Layar Penuh &bull; 3x Ulang
                       </span>
                       <h4 className="font-display text-lg sm:text-xl font-bold">📺 Mode Slide</h4>
                       <p className="text-xs text-sky-50 leading-relaxed">
-                        Huruf berputar otomatis &amp; diulang 3x per huruf dengan jeda tenang. Anak cukup melihat &amp; menirukan.
+                        Putar otomatis dengan animasi ceria + mode layar penuh. Anak cukup melihat &amp; menirukan.
+                      </p>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => navigate(`/game/iqra/${activeIqraPack.id}/balon`)}
+                      className="p-5 rounded-3xl bg-gradient-to-br from-cyan-500 to-teal-600 text-white text-left shadow-md border-b-4 border-teal-800/40 transition-all space-y-1.5"
+                    >
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
+                        Gerak &amp; Motorik
+                      </span>
+                      <h4 className="font-display text-lg sm:text-xl font-bold">🎈 Tangkap Balon Huruf</h4>
+                      <p className="text-xs text-cyan-50 leading-relaxed">
+                        Ketuk balon huruf melayang yang sesuai suara untuk meletuskannya dengan bintang!
+                      </p>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => navigate(`/game/iqra/${activeIqraPack.id}/kado`)}
+                      className="p-5 rounded-3xl bg-gradient-to-br from-rose-500 to-pink-600 text-white text-left shadow-md border-b-4 border-pink-800/40 transition-all space-y-1.5"
+                    >
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
+                        Kejutan Seru
+                      </span>
+                      <h4 className="font-display text-lg sm:text-xl font-bold">🎁 Kotak Kejutan</h4>
+                      <p className="text-xs text-rose-50 leading-relaxed">
+                        Buka kotak kado untuk menebak huruf &amp; benda alam tersembunyi di dalamnya.
+                      </p>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => navigate(`/game/iqra/${activeIqraPack.id}/jejak`)}
+                      className="p-5 rounded-3xl bg-gradient-to-br from-purple-500 to-violet-600 text-white text-left shadow-md border-b-4 border-violet-800/40 transition-all space-y-1.5"
+                    >
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
+                        Papan Tulis Jari
+                      </span>
+                      <h4 className="font-display text-lg sm:text-xl font-bold">✍️ Jejak Jari Huruf</h4>
+                      <p className="text-xs text-purple-50 leading-relaxed">
+                        Tebalkan bentuk huruf Hijaiyah langsung dengan jari pakai tinta warna-warni.
                       </p>
                     </motion.button>
 
@@ -783,14 +856,14 @@ export default function MurajaahGame() {
                       type="button"
                       whileTap={{ scale: 0.98 }}
                       onClick={() => navigate(`/game/iqra/${activeIqraPack.id}/eksplorasi`)}
-                      className="p-5 rounded-3xl bg-gradient-to-br from-amber-500 to-orange-500 text-white text-left shadow-md border-b-4 border-orange-700/40 transition-all space-y-2"
+                      className="p-5 rounded-3xl bg-gradient-to-br from-amber-500 to-orange-500 text-white text-left shadow-md border-b-4 border-orange-700/40 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
-                        Ramah Usia 2+ Tahun
+                        Bebas Sentuh
                       </span>
                       <h4 className="font-display text-lg sm:text-xl font-bold">👆 Sentuh &amp; Dengar</h4>
                       <p className="text-xs text-amber-50 leading-relaxed">
-                        Kartu warna-warni besar. Sentuh hurufnya kapan saja untuk mendengarkan bunyi tanpa takut salah.
+                        Kartu huruf warna-warni + benda alam. Sentuh kapan saja tanpa takut salah.
                       </p>
                     </motion.button>
 
@@ -798,18 +871,26 @@ export default function MurajaahGame() {
                       type="button"
                       whileTap={{ scale: 0.98 }}
                       onClick={startSession}
-                      className="p-5 rounded-3xl bg-gradient-to-br from-primary to-forest text-white text-left shadow-md border-b-4 border-emerald-950/50 transition-all space-y-2"
+                      className="p-5 rounded-3xl bg-gradient-to-br from-primary to-forest text-white text-left shadow-md border-b-4 border-emerald-950/50 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">
-                        Kuis 2 Pilihan Raksasa
+                        Kuis 2 Pilihan
                       </span>
                       <h4 className="font-display text-lg sm:text-xl font-bold">🎯 Tebak Huruf Ceria</h4>
                       <p className="text-xs text-emerald-100 leading-relaxed">
-                        Dengarkan bunyinya lalu pilih 1 dari 2 kartu huruf raksasa untuk melatih daya ingat si kecil.
+                        Dengarkan bunyinya lalu pilih 1 dari 2 kartu huruf raksasa untuk melatih ingatan.
                       </p>
                     </motion.button>
                   </div>
                 </div>
+              ) : isDengarSurahMode ? (
+                <SurahSelectorView
+                  onSelectAndPlay={(cfg) => {
+                    setSurahPlayerConfig(cfg);
+                    navigate('/game/dengar-surah/main');
+                  }}
+                  onBack={() => navigate('/game')}
+                />
               ) : (
                 /* Setup 4 Mode Juz 30 */
                 <div className="space-y-4">
@@ -959,186 +1040,124 @@ export default function MurajaahGame() {
             </motion.div>
           )}
 
-          {/* ==================== STEP 3A-SLIDE (/game/iqra/slide): SLIDE OTOMATIS 3 DETIK x 3 ULANG ==================== */}
-          {isSlideIqraStage && (() => {
-            const letters = iqraExploreData.letters;
-            const currentLetter = letters[slideLetterIdx % letters.length];
-            const glyph = iqraExploreData.pack.useFathah ? currentLetter.fathah : currentLetter.ar;
-            const label = iqraExploreData.pack.useFathah ? currentLetter.fathahRead : currentLetter.name;
+          {/* ==================== STEP 3A-SLIDE (/game/iqra/:packId/slide): SLIDE FULLSCREEN + ANIMASI ==================== */}
+          {isSlideIqraStage && (
+            <IqraSlideView
+              pack={iqraExploreData.pack}
+              letters={iqraExploreData.letters}
+              sfxEnabled={progress.sfxEnabled}
+              playIqraPromptAudio={playIqraPromptAudio}
+              stopAudio={stopAudio}
+              onBack={() => navigate(`/game/iqra/${effectiveIqraPackId}`)}
+            />
+          )}
 
-            return (
-              <motion.div
-                key="iqra-slide"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="max-w-xl mx-auto space-y-3 sm:space-y-4"
-              >
-                {/* Toolbar Ringkas Fit HP */}
-                <div className="bg-white rounded-2xl p-3 sm:p-4 border-2 border-sky-100 shadow-sm flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="block text-[10px] font-black uppercase tracking-wider text-sky-700 truncate">
-                      {iqraExploreData.pack.badge} &bull; 3 Detik (3x Ulang)
-                    </span>
-                    <h2 className="font-display text-sm sm:text-lg font-bold text-primary truncate">
-                      {iqraExploreData.pack.title}
-                    </h2>
-                  </div>
+          {/* ==================== STEP 3A-BALON (/game/iqra/:packId/balon) ==================== */}
+          {isBalonIqraStage && (
+            <IqraBalloonGame
+              pack={iqraExploreData.pack}
+              sfxEnabled={progress.sfxEnabled}
+              playIqraPromptAudio={playIqraPromptAudio}
+              stopAudio={stopAudio}
+              onComplete={(total, pts) => {
+                const next = {
+                  ...progress,
+                  totalSessions: (progress.totalSessions || 0) + 1,
+                  totalCorrect: (progress.totalCorrect || 0) + total,
+                };
+                setProgress(next);
+                saveLocalProgress(next);
+              }}
+              onBack={() => {
+                stopAudio();
+                navigate(`/game/iqra/${effectiveIqraPackId}`);
+              }}
+            />
+          )}
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setSlidePlaying((p) => !p)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-sm transition-all ${
-                        slidePlaying
-                          ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                          : 'bg-primary hover:bg-primary-light text-white'
-                      }`}
-                    >
-                      {slidePlaying ? <Pause size={14} /> : <Play size={14} className="fill-white" />}
-                      <span>{slidePlaying ? 'Jeda' : 'Putar'}</span>
-                    </button>
+          {/* ==================== STEP 3A-KADO (/game/iqra/:packId/kado) ==================== */}
+          {isKadoIqraStage && (
+            <IqraMysteryBoxView
+              pack={iqraExploreData.pack}
+              sfxEnabled={progress.sfxEnabled}
+              playIqraPromptAudio={playIqraPromptAudio}
+              stopAudio={stopAudio}
+              onBack={() => {
+                stopAudio();
+                navigate(`/game/iqra/${effectiveIqraPackId}`);
+              }}
+            />
+          )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopAudio();
-                        navigate(`/game/iqra/${effectiveIqraPackId}`);
-                      }}
-                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-                    >
-                      Kembali
-                    </button>
-                  </div>
-                </div>
+          {/* ==================== STEP 3A-JEJAK (/game/iqra/:packId/jejak) ==================== */}
+          {isJejakIqraStage && (
+            <IqraTracingView
+              pack={iqraExploreData.pack}
+              letters={iqraExploreData.letters}
+              playIqraPromptAudio={playIqraPromptAudio}
+              stopAudio={stopAudio}
+              onBack={() => {
+                stopAudio();
+                navigate(`/game/iqra/${effectiveIqraPackId}`);
+              }}
+            />
+          )}
 
-                {/* Kartu Slide Utama (Muat di 1 Layar HP!) */}
-                <motion.div
-                  key={`${currentLetter.id}-${slideRepeat}`}
-                  initial={{ scale: 0.95, opacity: 0.85 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.22 }}
-                  onClick={() => playIqraPromptAudio(currentLetter.id, label)}
-                  className={`cursor-pointer rounded-[2rem] px-5 py-6 sm:p-10 bg-gradient-to-br ${currentLetter.color} text-white shadow-xl border-4 border-white/70 text-center space-y-3 sm:space-y-4 select-none`}
-                >
-                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-black uppercase tracking-wider text-white/95">
-                    <span>Huruf {(slideLetterIdx % letters.length) + 1} / {letters.length}</span>
-                    <span className="px-3 py-1 rounded-full bg-white/25">
-                      Ulangan {slideRepeat} / 3
-                    </span>
-                  </div>
-
-                  <div dir="rtl" style={ARABIC_FONT} className="text-7xl sm:text-9xl leading-none py-2 drop-shadow-md">
-                    {glyph}
-                  </div>
-
-                  <div>
-                    <span className="inline-block text-xl sm:text-3xl font-black tracking-wide bg-white/25 px-6 py-1.5 rounded-full">
-                      {label}
-                    </span>
-                  </div>
-
-                  {/* Indikator 3 titik pengulangan */}
-                  <div className="flex items-center justify-center gap-2 pt-1">
-                    {[1, 2, 3].map((r) => (
-                      <span
-                        key={r}
-                        className={`h-2.5 rounded-full transition-all duration-300 ${
-                          r === slideRepeat
-                            ? 'w-8 bg-white shadow'
-                            : r < slideRepeat
-                            ? 'w-2.5 bg-white/80'
-                            : 'w-2.5 bg-white/30'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </motion.div>
-
-                {/* Kontrol Navigasi & Pilihan Huruf */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSlideRepeat(1);
-                        setSlideLetterIdx((idx) => (idx - 1 + letters.length) % letters.length);
-                      }}
-                      className="flex-1 py-2.5 rounded-2xl bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm"
-                    >
-                      &larr; Sebelumnya
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSlideRepeat(1);
-                        setSlideLetterIdx((idx) => (idx + 1) % letters.length);
-                      }}
-                      className="flex-1 py-2.5 rounded-2xl bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm"
-                    >
-                      Berikutnya &rarr;
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap justify-center gap-1.5" dir="rtl">
-                    {letters.map((l, idx) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => {
-                          setSlideRepeat(1);
-                          setSlideLetterIdx(idx);
-                        }}
-                        className={`w-8 h-8 rounded-xl text-sm font-bold transition-all ${
-                          idx === slideLetterIdx % letters.length
-                            ? 'bg-primary text-white shadow'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:border-primary'
-                        }`}
-                        style={ARABIC_FONT}
-                      >
-                        {iqraExploreData.pack.useFathah ? l.fathah : l.ar}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })()}
+          {/* ==================== STEP 3D (/game/dengar-surah/main): PUTAR SURAH BERURUTAN ==================== */}
+          {isDengarSurahPlayStage && surahPlayerConfig && (
+            <SurahSequentialPlayer
+              config={surahPlayerConfig}
+              reciterId={progress.reciterId}
+              onBack={() => navigate('/game/dengar-surah')}
+            />
+          )}
 
           {/* ==================== STEP 3A (/game/iqra/eksplorasi): KARTU KENAL HURUF BALITA ==================== */}
           {isExploreIqraStage && (
-            <motion.div
-              key="iqra-explore"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="space-y-4"
-            >
-              <div className="bg-white rounded-2xl p-3.5 sm:p-5 border-2 border-amber-200 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-secondary">
-                    {iqraExploreData.pack.badge} &bull; Sentuh &amp; Dengar
-                  </span>
-                  <h2 className="font-display text-base sm:text-xl font-bold text-primary truncate">{iqraExploreData.pack.title}</h2>
-                </div>
+            <IqraFullscreenShell isFullscreen={iqraExploreFullscreen} onExit={() => setIqraExploreFullscreen(false)}>
+              <motion.div
+                key="iqra-explore"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="space-y-4"
+              >
+                <div className="bg-white rounded-2xl p-3.5 sm:p-5 border-2 border-amber-200 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-secondary">
+                      {iqraExploreData.pack.badge} &bull; Sentuh &amp; Dengar
+                    </span>
+                    <h2 className="font-display text-base sm:text-xl font-bold text-primary truncate">{iqraExploreData.pack.title}</h2>
+                  </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={startSession}
-                    className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-light text-white text-xs font-bold shadow-sm transition-all"
-                  >
-                    Coba Kuis &rarr;
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/game/iqra/${effectiveIqraPackId}`)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-                  >
-                    Kembali
-                  </button>
+                  {!iqraExploreFullscreen && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIqraExploreFullscreen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold"
+                        title="Perbesar Layar"
+                      >
+                        <Maximize2 size={14} />
+                        <span className="hidden sm:inline">Perbesar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={startSession}
+                        className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-light text-white text-xs font-bold shadow-sm transition-all"
+                      >
+                        Coba Kuis &rarr;
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/game/iqra/${effectiveIqraPackId}`)}
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                      >
+                        Kembali
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4" dir="rtl">
                 {iqraExploreData.letters.map((letter) => {
@@ -1167,15 +1186,22 @@ export default function MurajaahGame() {
                       <span dir="ltr" className="text-base sm:text-xl font-black tracking-wide bg-white/20 px-3.5 py-0.5 rounded-full">
                         {label}
                       </span>
+                      {letter.assoc && (
+                        <span dir="ltr" className="text-[11px] font-bold bg-white/15 px-2.5 py-0.5 rounded-full">
+                          {letter.assoc.icon} {letter.assoc.word}
+                        </span>
+                      )}
                     </motion.button>
                   );
                 })}
               </div>
-            </motion.div>
+              </motion.div>
+            </IqraFullscreenShell>
           )}
 
           {/* ==================== STEP 3B (/game/:modeSlug/main): PLAYING ==================== */}
           {isPlayingStage && currentQuestion && (
+            <IqraFullscreenShell isFullscreen={isIqraMode && iqraQuizFullscreen} onExit={() => setIqraQuizFullscreen(false)}>
             <motion.div
               key={`play-${currentQuestion.uid}`}
               initial={{ opacity: 0, x: 12 }}
@@ -1187,18 +1213,33 @@ export default function MurajaahGame() {
               {/* Top HUD Ringkas Fit HP */}
               <div className="bg-white rounded-2xl p-3 sm:p-4 border-2 border-emerald-100 shadow-sm space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopAudio();
-                      navigate(isIqraMode ? `/game/iqra/${effectiveIqraPackId}` : `/game/${activeModeObj.slug}`);
-                    }}
-                    className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0"
-                  >
-                    &larr; {isIqraMode ? 'Cara Belajar' : 'Tingkat'}
-                  </button>
+                  {!(isIqraMode && iqraQuizFullscreen) ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopAudio();
+                        navigate(isIqraMode ? `/game/iqra/${effectiveIqraPackId}` : `/game/${activeModeObj.slug}`);
+                      }}
+                      className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0"
+                    >
+                      &larr; {isIqraMode ? 'Cara Belajar' : 'Tingkat'}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-black text-primary px-2">Tebak Huruf</span>
+                  )}
 
                   <div className="flex items-center gap-1.5 sm:gap-2.5">
+                    {isIqraMode && !iqraQuizFullscreen && (
+                      <button
+                        type="button"
+                        onClick={() => setIqraQuizFullscreen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-bold"
+                        title="Perbesar Layar"
+                      >
+                        <Maximize2 size={13} />
+                        <span className="hidden sm:inline">Perbesar</span>
+                      </button>
+                    )}
                     {streak >= 2 && (
                       <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-black">
                         🔥 {streak}x
@@ -1736,6 +1777,7 @@ export default function MurajaahGame() {
                 )}
               </AnimatePresence>
             </motion.div>
+            </IqraFullscreenShell>
           )}
 
           {/* ==================== STEP 3C (/game/:modeSlug/hasil): RESULT ==================== */}

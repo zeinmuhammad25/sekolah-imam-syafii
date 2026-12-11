@@ -135,6 +135,13 @@ export const GAME_MODES = [
     badge: 'Ketelitian',
   },
   {
+    id: 'dengar_surah',
+    slug: 'dengar-surah',
+    title: 'Dengar & Ikuti Surah',
+    desc: 'Pilih surah & rentang ayat, lalu Qari membacakan otomatis dari awal hingga selesai.',
+    badge: 'Murajaah Audio',
+  },
+  {
     id: 'iqra',
     slug: 'iqra',
     title: 'Belajar Iqra Pemula',
@@ -147,35 +154,36 @@ export function findModeBySlug(slug) {
   return GAME_MODES.find((m) => m.slug === slug || m.id === slug) || null;
 }
 
+// Asosiasi benda alam & sekitar (tanpa makhluk bernyawa, ramah adab sekolah Sunnah)
 export const HIJAIYAH_LETTERS = [
-  { id: 'alif', ar: 'ا', fathah: 'اَ', name: 'Alif', fathahRead: 'A', color: 'from-emerald-500 to-emerald-700' },
-  { id: 'ba', ar: 'ب', fathah: 'بَ', name: 'Ba', fathahRead: 'Ba', color: 'from-amber-500 to-amber-700' },
-  { id: 'ta', ar: 'ت', fathah: 'تَ', name: 'Ta', fathahRead: 'Ta', color: 'from-sky-500 to-sky-700' },
-  { id: 'tsa', ar: 'ث', fathah: 'ثَ', name: 'Tsa', fathahRead: 'Tsa', color: 'from-rose-500 to-rose-700' },
-  { id: 'jim', ar: 'ج', fathah: 'جَ', name: 'Jim', fathahRead: 'Ja', color: 'from-teal-500 to-teal-700' },
-  { id: 'ha_kecil', ar: 'ح', fathah: 'حَ', name: 'Ha', fathahRead: 'Ha', color: 'from-indigo-500 to-indigo-700' },
-  { id: 'kho', ar: 'خ', fathah: 'خَ', name: 'Kho', fathahRead: 'Kho', color: 'from-purple-500 to-purple-700' },
-  { id: 'dal', ar: 'د', fathah: 'دَ', name: 'Dal', fathahRead: 'Da', color: 'from-emerald-500 to-emerald-700' },
-  { id: 'dzal', ar: 'ذ', fathah: 'ذَ', name: 'Dzal', fathahRead: 'Dza', color: 'from-amber-500 to-amber-700' },
-  { id: 'ro', ar: 'ر', fathah: 'رَ', name: 'Ro', fathahRead: 'Ro', color: 'from-sky-500 to-sky-700' },
-  { id: 'za', ar: 'ز', fathah: 'زَ', name: 'Za', fathahRead: 'Za', color: 'from-rose-500 to-rose-700' },
-  { id: 'sin', ar: 'س', fathah: 'سَ', name: 'Sin', fathahRead: 'Sa', color: 'from-teal-500 to-teal-700' },
-  { id: 'syin', ar: 'ش', fathah: 'شَ', name: 'Syin', fathahRead: 'Sya', color: 'from-indigo-500 to-indigo-700' },
-  { id: 'shod', ar: 'ص', fathah: 'صَ', name: 'Shod', fathahRead: 'Sho', color: 'from-purple-500 to-purple-700' },
-  { id: 'dhod', ar: 'ض', fathah: 'ضَ', name: 'Dhod', fathahRead: 'Dho', color: 'from-emerald-500 to-emerald-700' },
-  { id: 'tho', ar: 'ط', fathah: 'طَ', name: 'Tho', fathahRead: 'Tho', color: 'from-amber-500 to-amber-700' },
-  { id: 'zho', ar: 'ظ', fathah: 'ظَ', name: 'Zho', fathahRead: 'Zho', color: 'from-sky-500 to-sky-700' },
-  { id: 'ain', ar: 'ع', fathah: 'عَ', name: 'Ain', fathahRead: 'A', color: 'from-rose-500 to-rose-700' },
-  { id: 'ghoin', ar: 'غ', fathah: 'غَ', name: 'Ghoin', fathahRead: 'Gho', color: 'from-teal-500 to-teal-700' },
-  { id: 'fa', ar: 'ف', fathah: 'فَ', name: 'Fa', fathahRead: 'Fa', color: 'from-indigo-500 to-indigo-700' },
-  { id: 'qof', ar: 'ق', fathah: 'قَ', name: 'Qof', fathahRead: 'Qo', color: 'from-purple-500 to-purple-700' },
-  { id: 'kaf', ar: 'ك', fathah: 'كَ', name: 'Kaf', fathahRead: 'Ka', color: 'from-emerald-500 to-emerald-700' },
-  { id: 'lam', ar: 'ل', fathah: 'لَ', name: 'Lam', fathahRead: 'La', color: 'from-amber-500 to-amber-700' },
-  { id: 'mim', ar: 'م', fathah: 'مَ', name: 'Mim', fathahRead: 'Ma', color: 'from-sky-500 to-sky-700' },
-  { id: 'nun', ar: 'ن', fathah: 'نَ', name: 'Nun', fathahRead: 'Na', color: 'from-rose-500 to-rose-700' },
-  { id: 'wau', ar: 'و', fathah: 'وَ', name: 'Wau', fathahRead: 'Wa', color: 'from-teal-500 to-teal-700' },
-  { id: 'ha_besar', ar: 'ه', fathah: 'هَ', name: 'Ha', fathahRead: 'Ha', color: 'from-indigo-500 to-indigo-700' },
-  { id: 'ya', ar: 'ي', fathah: 'يَ', name: 'Ya', fathahRead: 'Ya', color: 'from-purple-500 to-purple-700' },
+  { id: 'alif', ar: 'ا', fathah: 'أَ', name: 'Alif', fathahRead: 'A', color: 'from-emerald-500 to-emerald-700', assoc: { icon: '🍎', word: 'Apel' } },
+  { id: 'ba', ar: 'ب', fathah: 'بَ', name: 'Ba', fathahRead: 'Ba', color: 'from-amber-500 to-amber-700', assoc: { icon: '🏠', word: 'Rumah (Bait)' } },
+  { id: 'ta', ar: 'ت', fathah: 'تَ', name: 'Ta', fathahRead: 'Ta', color: 'from-sky-500 to-sky-700', assoc: { icon: '🌴', word: 'Kurma (Tamr)' } },
+  { id: 'tsa', ar: 'ث', fathah: 'ثَ', name: 'Tsa', fathahRead: 'Tsa', color: 'from-rose-500 to-rose-700', assoc: { icon: '🌧️', word: 'Hujan Salju' } },
+  { id: 'jim', ar: 'ج', fathah: 'جَ', name: 'Jim', fathahRead: 'Ja', color: 'from-teal-500 to-teal-700', assoc: { icon: '⛰️', word: 'Gunung (Jabal)' } },
+  { id: 'ha_kecil', ar: 'ح', fathah: 'حَ', name: 'Ha', fathahRead: 'Ha', color: 'from-indigo-500 to-indigo-700', assoc: { icon: '🪨', word: 'Batu (Hajar)' } },
+  { id: 'kho', ar: 'خ', fathah: 'خَ', name: 'Kho', fathahRead: 'Kho', color: 'from-purple-500 to-purple-700', assoc: { icon: '⛺', word: 'Kemah' } },
+  { id: 'dal', ar: 'د', fathah: 'دَ', name: 'Dal', fathahRead: 'Da', color: 'from-emerald-500 to-emerald-700', assoc: { icon: '🪣', word: 'Ember' } },
+  { id: 'dzal', ar: 'ذ', fathah: 'ذَ', name: 'Dzal', fathahRead: 'Dza', color: 'from-amber-500 to-amber-700', assoc: { icon: '🌽', word: 'Jagung' } },
+  { id: 'ro', ar: 'ر', fathah: 'رَ', name: 'Ro', fathahRead: 'Ro', color: 'from-sky-500 to-sky-700', assoc: { icon: '🍇', word: 'Delima' } },
+  { id: 'za', ar: 'ز', fathah: 'زَ', name: 'Za', fathahRead: 'Za', color: 'from-rose-500 to-rose-700', assoc: { icon: '🌺', word: 'Bunga (Zahrah)' } },
+  { id: 'sin', ar: 'س', fathah: 'سَ', name: 'Sin', fathahRead: 'Sa', color: 'from-teal-500 to-teal-700', assoc: { icon: '⛵', word: 'Perahu (Safinah)' } },
+  { id: 'syin', ar: 'ش', fathah: 'شَ', name: 'Syin', fathahRead: 'Sya', color: 'from-indigo-500 to-indigo-700', assoc: { icon: '☀️', word: 'Matahari (Syams)' } },
+  { id: 'shod', ar: 'ص', fathah: 'صَ', name: 'Shod', fathahRead: 'Sho', color: 'from-purple-500 to-purple-700', assoc: { icon: '📦', word: 'Kotak' } },
+  { id: 'dhod', ar: 'ض', fathah: 'ضَ', name: 'Dhod', fathahRead: 'Dho', color: 'from-emerald-500 to-emerald-700', assoc: { icon: '💡', word: 'Cahaya' } },
+  { id: 'tho', ar: 'ط', fathah: 'طَ', name: 'Tho', fathahRead: 'Tho', color: 'from-amber-500 to-amber-700', assoc: { icon: '🍽️', word: 'Piring' } },
+  { id: 'zho', ar: 'ظ', fathah: 'ظَ', name: 'Zho', fathahRead: 'Zho', color: 'from-sky-500 to-sky-700', assoc: { icon: '✉️', word: 'Amplop' } },
+  { id: 'ain', ar: 'ع', fathah: 'عَ', name: 'Ain', fathahRead: "'A", color: 'from-rose-500 to-rose-700', assoc: { icon: '🍯', word: 'Madu (Asal)' } },
+  { id: 'ghoin', ar: 'غ', fathah: 'غَ', name: 'Ghoin', fathahRead: 'Gho', color: 'from-teal-500 to-teal-700', assoc: { icon: '☁️', word: 'Awan (Ghoim)' } },
+  { id: 'fa', ar: 'ف', fathah: 'فَ', name: 'Fa', fathahRead: 'Fa', color: 'from-indigo-500 to-indigo-700', assoc: { icon: '🍓', word: 'Buah' } },
+  { id: 'qof', ar: 'ق', fathah: 'قَ', name: 'Qof', fathahRead: 'Qo', color: 'from-purple-500 to-purple-700', assoc: { icon: '🌙', word: 'Bulan (Qamar)' } },
+  { id: 'kaf', ar: 'ك', fathah: 'كَ', name: 'Kaf', fathahRead: 'Ka', color: 'from-emerald-500 to-emerald-700', assoc: { icon: '📖', word: 'Buku (Kitab)' } },
+  { id: 'lam', ar: 'ل', fathah: 'لَ', name: 'Lam', fathahRead: 'La', color: 'from-amber-500 to-amber-700', assoc: { icon: '🍋', word: 'Lemon' } },
+  { id: 'mim', ar: 'م', fathah: 'مَ', name: 'Mim', fathahRead: 'Ma', color: 'from-sky-500 to-sky-700', assoc: { icon: '💧', word: "Air (Ma')" } },
+  { id: 'nun', ar: 'ن', fathah: 'نَ', name: 'Nun', fathahRead: 'Na', color: 'from-rose-500 to-rose-700', assoc: { icon: '⭐', word: 'Bintang (Najm)' } },
+  { id: 'wau', ar: 'و', fathah: 'وَ', name: 'Wau', fathahRead: 'Wa', color: 'from-teal-500 to-teal-700', assoc: { icon: '🌹', word: 'Mawar (Wardah)' } },
+  { id: 'ha_besar', ar: 'ه', fathah: 'هَ', name: 'Ha', fathahRead: 'Ha', color: 'from-indigo-500 to-indigo-700', assoc: { icon: '🎁', word: 'Hadiah' } },
+  { id: 'ya', ar: 'ي', fathah: 'يَ', name: 'Ya', fathahRead: 'Ya', color: 'from-purple-500 to-purple-700', assoc: { icon: '💎', word: 'Permata' } },
 ];
 
 export const IQRA_PACKS = [
@@ -183,7 +191,7 @@ export const IQRA_PACKS = [
   { id: 'iqra-2', title: 'Kelompok 2: Dal – Dhod', subtitle: '8 Huruf Tengah (د – ض)', start: 7, end: 15, useFathah: false, badge: 'Langkah 2' },
   { id: 'iqra-3', title: 'Kelompok 3: Tho – Qof', subtitle: '6 Huruf Lanjut (ط – ق)', start: 15, end: 21, useFathah: false, badge: 'Langkah 3' },
   { id: 'iqra-4', title: 'Kelompok 4: Kaf – Ya', subtitle: '7 Huruf Terakhir (ك – ي)', start: 21, end: 28, useFathah: false, badge: 'Langkah 4' },
-  { id: 'iqra-fathah', title: 'Iqra 1: Alif/A – Ya', subtitle: 'Lengkap 28 Huruf Fathah (اَ – يَ)', start: 0, end: 28, useFathah: true, badge: 'Iqra 1' },
+  { id: 'iqra-fathah', title: 'Iqra 1: A – Ya (Baris Atas)', subtitle: 'Lengkap 28 Huruf Baris Atas / Fathah (أَ – يَ)', start: 0, end: 28, useFathah: true, badge: 'Iqra 1' },
 ];
 
 export function resolveIqraLetters(packId) {
@@ -210,7 +218,11 @@ function pickPreferredVoice(voices, preferMale = true) {
   return pool[0] || null;
 }
 
-export function getIqraAudioUrl(letterId) {
+export function getIqraAudioUrl(letterId, useFathah = false) {
+  if (useFathah) {
+    const ext = letterId === 'zho' ? 'mp3' : 'm4a';
+    return `/audio/iqra-fathah/${encodeURIComponent(letterId)}.${ext}`;
+  }
   return `/audio/iqra/${encodeURIComponent(letterId)}.mp3`;
 }
 
@@ -273,6 +285,57 @@ export function generateIqraQuestions({ packId = 'iqra-1', count = 5 }) {
       options,
     };
   });
+}
+
+// Generator Game Balon Huruf (3 balon melayang pelan, 1 target + 2 pengecoh)
+export function generateBalloonQuestions({ packId = 'iqra-1', count = 5 }) {
+  const { pack, letters } = resolveIqraLetters(packId);
+  const picked = shuffleArray(letters).slice(0, Math.min(count, letters.length));
+  const useFathah = Boolean(pack.useFathah);
+
+  return picked.map((target, idx) => {
+    const others = shuffleArray(letters.filter((l) => l.id !== target.id)).slice(0, 2);
+    const balloons = shuffleArray([target, ...others]).map((item, bIdx) => ({
+      id: item.id,
+      glyph: useFathah ? item.fathah : item.ar,
+      label: useFathah ? item.fathahRead : item.name,
+      color: item.color,
+      isCorrect: item.id === target.id,
+      lane: bIdx,
+    }));
+
+    return {
+      uid: `q-balon-${idx}-${target.id}`,
+      mode: 'balon',
+      useFathah,
+      targetId: target.id,
+      targetGlyph: useFathah ? target.fathah : target.ar,
+      targetLabel: useFathah ? target.fathahRead : target.name,
+      balloons,
+    };
+  });
+}
+
+// Generator Kotak Kejutan (3 kotak kado per ronde)
+export function generateMysteryBoxRounds({ packId = 'iqra-1', count = 5 }) {
+  const { pack, letters } = resolveIqraLetters(packId);
+  const useFathah = Boolean(pack.useFathah);
+  const rounds = [];
+
+  for (let r = 0; r < count; r++) {
+    const chosen = shuffleArray(letters).slice(0, Math.min(3, letters.length));
+    rounds.push({
+      uid: `q-kado-${r}`,
+      boxes: chosen.map((item) => ({
+        id: item.id,
+        glyph: useFathah ? item.fathah : item.ar,
+        label: useFathah ? item.fathahRead : item.name,
+        color: item.color,
+        assoc: item.assoc,
+      })),
+    });
+  }
+  return rounds;
 }
 
 export function getAyahAudioUrl(reciterId, surahNumber, ayahNumber) {
