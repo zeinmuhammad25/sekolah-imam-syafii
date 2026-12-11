@@ -9,6 +9,7 @@ const NewsDetail = lazy(() => import('./NewsDetail'));
 const Twibbon = lazy(() => import('./Twibbon'));
 const ParentPortal = lazy(() => import('./ParentPortal'));
 const ParentSurvey = lazy(() => import('./ParentSurvey'));
+const MurajaahGame = lazy(() => import('./MurajaahGame'));
 const TeacherLayout = lazy(() => import('./components/teacher/TeacherLayout'));
 const TeacherHome = lazy(() => import('./components/teacher/TeacherHome'));
 const TeacherSoal = lazy(() => import('./components/teacher/TeacherSoal'));
@@ -62,6 +63,10 @@ export default function App() {
           <Route path="/cek-nilai" element={<Navigate to="/portal-ortu" replace />} />
           <Route path="/angket" element={<ParentSurvey />} />
           <Route path="/survei" element={<Navigate to="/angket" replace />} />
+          <Route path="/game" element={<MurajaahGame />} />
+          <Route path="/game/:modeSlug" element={<MurajaahGame />} />
+          <Route path="/game/:modeSlug/:stage" element={<MurajaahGame />} />
+          <Route path="/game/:modeSlug/:stage/:subStage" element={<MurajaahGame />} />
 
           {/* Guru Panel with Layout */}
           <Route

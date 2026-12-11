@@ -15,6 +15,7 @@ const mainNavigation = [
   { name: 'Akademik', href: '#akademik', icon: GraduationCap, desc: 'Kurikulum Merdeka & Tahfidz' },
   { name: 'Karya Siswa', href: '#galeri', icon: BookOpen, desc: 'Galeri Prestasi & Dokumentasi' },
   { name: 'Twibbon', href: '/twibbon', icon: Sparkles, desc: 'Generator Bingkai Foto MPLS', isRoute: true },
+  { name: 'Game Juz 30', href: '/game', icon: Award, desc: 'Permainan Murajaah Hafalan Santri', isRoute: true },
 ]
 const navigation = mainNavigation
 
