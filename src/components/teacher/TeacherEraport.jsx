@@ -534,8 +534,8 @@ export default function TeacherEraport() {
       const period = (periods || []).find(
         (p) =>
           String(p.studentId) === String(stu.id) &&
-          String(p.tahunAjaran) === String(tahunAjaran) &&
-          String(p.semester) === String(semester)
+          String(p.tahunAjaran || '').trim() === String(tahunAjaran || '').trim() &&
+          String(p.semester || '').trim() === String(semester || '').trim()
       );
       if (!period) {
         return { student: stu, period: null, subjectCount: 0, totalScore: 0, avgNum: null };
@@ -573,10 +573,35 @@ export default function TeacherEraport() {
     if (activeGrade === 'TK' || activeGrade === 'Tamat') return;
     const classStudentIds = new Set((students || []).filter((s) => s.kelas === activeGrade).map((s) => String(s.id)));
     const classPeriods = (periods || []).filter((p) => classStudentIds.has(String(p.studentId)));
-    const latest = classPeriods[classPeriods.length - 1];
-    if (latest) {
-      if (latest.tahunAjaran) setRankYear(latest.tahunAjaran);
-      if (latest.semester) setRankSemester(String(latest.semester));
+    const gradedPeriodIds = new Set(
+      (subData.ReportGrades || [])
+        .filter((g) => String(g.nilaiAngka || '').trim() !== '')
+        .map((g) => String(g.reportPeriodId))
+    );
+
+    const buckets = new Map();
+    classPeriods.forEach((p) => {
+      const ta = String(p.tahunAjaran || '').trim();
+      const sem = String(p.semester || '').trim();
+      if (!ta || !sem) return;
+      const key = `${ta}||${sem}`;
+      const cur = buckets.get(key) || { ta, sem, gradedCount: 0, totalCount: 0 };
+      cur.totalCount += 1;
+      if (gradedPeriodIds.has(String(p.id))) cur.gradedCount += 1;
+      buckets.set(key, cur);
+    });
+
+    const best = Array.from(buckets.values()).sort(
+      (a, b) =>
+        b.gradedCount - a.gradedCount ||
+        b.totalCount - a.totalCount ||
+        b.ta.localeCompare(a.ta) ||
+        (Number(b.sem) || 0) - (Number(a.sem) || 0)
+    )[0];
+
+    if (best) {
+      setRankYear(best.ta);
+      setRankSemester(best.sem);
     }
     setShowRankModal(true);
   };
@@ -2907,12 +2932,11 @@ export default function TeacherEraport() {
       <AnimatePresence>
         {showRankModal && (
           <Modal
-            isOpen={showRankModal}
             onClose={() => !applyingRanks && setShowRankModal(false)}
             title={`Peringkat Kelas — ${activeGrade}`}
-            maxWidth="max-w-5xl"
+            maxWidthClass="max-w-5xl"
           >
-            <div className="space-y-4">
+            <div className="p-4 sm:p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Tahun Ajaran</label>
@@ -2922,7 +2946,7 @@ export default function TeacherEraport() {
                     disabled={applyingRanks}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 bg-white outline-none"
                   >
-                    {Array.from(new Set(['2024/2025', '2025/2026', '2026/2027', ...(periods || []).map((p) => p.tahunAjaran).filter(Boolean)]))
+                    {Array.from(new Set(['2024/2025', '2025/2026', '2026/2027', ...(periods || []).map((p) => String(p.tahunAjaran || '').trim()).filter(Boolean)]))
                       .sort()
                       .map((yr) => (
                         <option key={yr} value={yr}>{yr}</option>
