@@ -426,9 +426,32 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
     const R = isTK
       ? [['Fase', 'Fondasi'], ['Semester', semesterLabel], ['Tahun Pelajaran', period.tahunAjaran]]
       : [['Kelas', kelasLabel], ['Fase', FASE[kelas] || '-'], ['Semester', semesterLabel], ['Tahun Pelajaran', period.tahunAjaran]];
-    L.forEach(([a, b], i) => { const yy = p(195 + i * 24.5); text(a, p(138), yy); text(':', p(350), yy); text(b, p(373), yy); });
+    const maxLeftValW = p(661) - p(373) - p(16);
+    let extraLeftY = 0;
+    L.forEach(([a, b], i) => {
+      const yy = p(195 + i * 24.5) + extraLeftY;
+      font('normal', 12);
+      text(a, p(138), yy);
+      text(':', p(350), yy);
+      const val = String(b ?? '');
+      let sz = 12;
+      while (sz > 10 && width(val) > maxLeftValW) {
+        sz -= 0.5;
+        font('normal', sz);
+      }
+      if (width(val) <= maxLeftValW) {
+        text(val, p(373), yy);
+      } else {
+        font('normal', 11);
+        const lines = wrapStr(val, maxLeftValW).slice(0, 2);
+        const step = p(20);
+        lines.forEach((ln, li) => text(ln, p(373), yy + li * step));
+        extraLeftY += (lines.length - 1) * step;
+      }
+    });
+    font('normal', 12);
     R.forEach(([a, b], i) => { const yy = p(195 + i * 24.5); text(a, p(661), yy); text(':', p(845), yy); text(b, p(868), yy); });
-    text(`Desa ${SCHOOL.kelurahan}`, p(373), p(293));
+    text(`Desa ${SCHOOL.kelurahan}`, p(373), p(293) + extraLeftY);
   };
 
   if (isTK) { buildTK(); return doc; }
