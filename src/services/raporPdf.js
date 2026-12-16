@@ -91,6 +91,45 @@ const fmtNum = (n) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 const dash = (v) => (String(v ?? '').trim() ? String(v).trim() : '-');
 const hari = (v) => { const n = Number(String(v ?? '').trim()); return n > 0 ? `${n} hari` : '-'; };
 
+// Deteksi mapel PAI & Budi Pekerti secara toleran terhadap variasi/typo penulisan guru
+export const isPaiSubject = (name) => {
+  const s = String(name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return false;
+  return (
+    /agama\s*islam/.test(s) ||
+    /budi\s*pekerti/.test(s) ||
+    /^pai\b/.test(s) ||
+    /\bpai\s*(dan|&)?\s*bp\b/.test(s) ||
+    (s.includes('pendidikan') && s.includes('agama') && (s.includes('islam') || s.includes('budi')))
+  );
+};
+
+// Hitung Rata-Rata Nilai Keseluruhan: (Rata-Rata Mulok + Σ Umum non-PAI) / ((ada Mulok ? 1 : 0) + jml Umum non-PAI)
+export const computeOverallAverage = (umum = [], mulok = []) => {
+  const validScores = (arr) =>
+    arr
+      .map((r) => r.nilaiAngka)
+      .filter((v) => String(v ?? '').trim() !== '' && isFinite(parseScore(v)))
+      .map(parseScore);
+
+  const mulokScores = validScores(mulok);
+  const umumNonPaiScores = validScores(umum.filter((r) => !isPaiSubject(r.mataPelajaran)));
+
+  const hasMulok = mulokScores.length > 0;
+  const rataMulok = hasMulok ? mulokScores.reduce((a, b) => a + b, 0) / mulokScores.length : 0;
+  const sumUmum = umumNonPaiScores.reduce((a, b) => a + b, 0);
+  const denom = (hasMulok ? 1 : 0) + umumNonPaiScores.length;
+  const avgVal = denom > 0 ? Math.round(((rataMulok + sumUmum) / denom) * 100) / 100 : null;
+
+  return {
+    mulokScores,
+    umumNonPaiScores,
+    subjectCount: mulokScores.length + umumNonPaiScores.length,
+    totalScore: Math.round((mulokScores.reduce((a, b) => a + b, 0) + sumUmum) * 100) / 100,
+    avgVal,
+  };
+};
+
 export async function generateRaporPdf({ student, period, umum = [], mulok = [], extras = [], aspek = {}, watermark, existingDoc, includeCover = true }) {
   const { jsPDF } = await import('jspdf');
   const doc = existingDoc || new jsPDF({ unit: 'mm', format: 'a4' });
@@ -553,14 +592,11 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
     text(String(r.nilaiAngka || '').trim() ? terbilang(r.nilaiAngka) : '-', M.x3 + PAD, yy);
     my += MR;
   });
-  const validScores = (arr) => arr.map((r) => r.nilaiAngka).filter((v) => String(v ?? '').trim() !== '' && isFinite(parseScore(v))).map(parseScore);
-  const scores = validScores(mulok);
-  const allScores = [...validScores(umum), ...scores];
+  const { mulokScores: scores, avgVal: rataAllVal } = computeOverallAverage(umum, mulok);
   const jumlah = scores.reduce((a, b) => a + b, 0);
   const jumlahTxt = scores.length ? fmtNum(jumlah) : '-';
   const rataVal = scores.length ? Math.round((jumlah / scores.length) * 100) / 100 : null;
   const rataTxt = rataVal !== null ? fmtNum(rataVal) : '-';
-  const rataAllVal = allScores.length ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 100) / 100 : null;
   const rataAllTxt = rataAllVal !== null ? fmtNum(rataAllVal) : '-';
   [
     ['Jumlah Nilai', jumlahTxt, true],

@@ -7,6 +7,7 @@ import {
   ChevronDown, FileText, Trophy, ArrowUp, ArrowDown
 } from 'lucide-react';
 import { fetchSchoolData, mutateRow, mutateBatch, formatSheetDate } from '../../services/gsheet';
+import { computeOverallAverage } from '../../services/raporPdf';
 import { Modal, ModalFooter, ConfirmDialog, ToastNotification, Field } from './ModalKit';
 
 // Taksonomi kelas — sama dengan Data Siswa.
@@ -529,12 +530,6 @@ export default function TeacherEraport() {
 
   const buildRankList = (grade, tahunAjaran, semester) => {
     const classStudents = (students || []).filter((s) => s.kelas === grade);
-    const parseVal = (v) => {
-      const s = String(v ?? '').trim();
-      if (!s) return null;
-      const n = Number(s.replace(',', '.'));
-      return isFinite(n) ? n : null;
-    };
     const list = classStudents.map((stu) => {
       const period = (periods || []).find(
         (p) =>
@@ -547,17 +542,13 @@ export default function TeacherEraport() {
       }
       const umumRows = rowsOf(subData, TABLES.umum, period.id);
       const mulokRows = rowsOf(subData, TABLES.mulok, period.id);
-      const validNums = [...umumRows, ...mulokRows]
-        .map((r) => parseVal(r.nilaiAngka))
-        .filter((n) => n !== null);
-      const totalScore = validNums.reduce((a, b) => a + b, 0);
-      const avgNum = validNums.length ? Math.round((totalScore / validNums.length) * 100) / 100 : null;
+      const { subjectCount, totalScore, avgVal } = computeOverallAverage(umumRows, mulokRows);
       return {
         student: stu,
         period,
-        subjectCount: validNums.length,
+        subjectCount,
         totalScore,
-        avgNum,
+        avgNum: avgVal,
       };
     });
     list.sort((a, b) => {
@@ -940,19 +931,43 @@ export default function TeacherEraport() {
     const ops = [];
     const plan = [];
     for (const t of tables) {
-      for (const r of (drafts[t.key] || []).filter((x) => hasContent(t, x))) {
-        if (!touched(t, r)) continue;
-        let row = { reportPeriodId: activePeriod.id, ...Object.fromEntries(t.fields.map((f) => [f.name, String(r[f.name] ?? '').trim()])) };
-        if (t.kelompok) row.kelompok = t.kelompok;
-        if (t.finalize) row = t.finalize(row);
-        plan.push({ type: 'row', t, key: r._key, id: r.id, row });
-        ops.push(r.id
-          ? { action: 'update', sheetName: t.sheet, id: r.id, expectedUpdatedAt: r.updatedAt ?? null, row }
-          : { action: 'add', sheetName: t.sheet, row });
-      }
-      for (const rm of (removed[t.key] || [])) {
-        plan.push({ type: 'remove', t, id: rm.id });
-        ops.push({ action: 'delete', sheetName: t.sheet, id: rm.id, expectedUpdatedAt: rm.updatedAt });
+      const rows = (drafts[t.key] || []).filter((x) => hasContent(t, x));
+      const removedList = removed[t.key] || [];
+      const removedIdSet = new Set(removedList.map((x) => String(x.id)));
+      const savedRows = rowsOf(subData, t, activePeriod.id);
+      const remainingSavedIds = savedRows.map((x) => String(x.id)).filter((id) => !removedIdSet.has(id));
+      const draftIds = rows.filter((x) => x.id).map((x) => String(x.id));
+      const orderChanged =
+        draftIds.length === remainingSavedIds.length &&
+        draftIds.some((id, idx) => id !== remainingSavedIds[idx]);
+
+      if (orderChanged) {
+        for (const oldRow of savedRows) {
+          plan.push({ type: 'remove', t, id: oldRow.id });
+          ops.push({ action: 'delete', sheetName: t.sheet, id: oldRow.id, expectedUpdatedAt: oldRow.updatedAt ?? null });
+        }
+        for (const r of rows) {
+          let row = { reportPeriodId: activePeriod.id, ...Object.fromEntries(t.fields.map((f) => [f.name, String(r[f.name] ?? '').trim()])) };
+          if (t.kelompok) row.kelompok = t.kelompok;
+          if (t.finalize) row = t.finalize(row);
+          plan.push({ type: 'row', t, key: r._key, id: null, row });
+          ops.push({ action: 'add', sheetName: t.sheet, row });
+        }
+      } else {
+        for (const r of rows) {
+          if (!touched(t, r)) continue;
+          let row = { reportPeriodId: activePeriod.id, ...Object.fromEntries(t.fields.map((f) => [f.name, String(r[f.name] ?? '').trim()])) };
+          if (t.kelompok) row.kelompok = t.kelompok;
+          if (t.finalize) row = t.finalize(row);
+          plan.push({ type: 'row', t, key: r._key, id: r.id, row });
+          ops.push(r.id
+            ? { action: 'update', sheetName: t.sheet, id: r.id, expectedUpdatedAt: r.updatedAt ?? null, row }
+            : { action: 'add', sheetName: t.sheet, row });
+        }
+        for (const rm of removedList) {
+          plan.push({ type: 'remove', t, id: rm.id });
+          ops.push({ action: 'delete', sheetName: t.sheet, id: rm.id, expectedUpdatedAt: rm.updatedAt });
+        }
       }
     }
     const catatanRow = isTK && catatanDraft.trim() !== String(activePeriod.form.catatanWaliKelas || '').trim()
@@ -2003,6 +2018,7 @@ export default function TeacherEraport() {
                                     <table className="w-full min-w-[580px] border-separate border-spacing-x-2 border-spacing-y-1">
                                       <thead>
                                         <tr>
+                                          <th className="text-center pb-1 font-black text-slate-400 text-[10px] uppercase tracking-wider w-16">Urut</th>
                                           {t.fields.map((f) => (
                                             <th key={f.name} className="text-left pb-1 font-black text-slate-400 text-[10px] uppercase tracking-wider whitespace-nowrap">{f.label}</th>
                                           ))}
@@ -2010,8 +2026,39 @@ export default function TeacherEraport() {
                                         </tr>
                                       </thead>
                                       <tbody>
-                                        {draft.map((row) => (
+                                        {draft.map((row, rIdx) => (
                                           <tr key={row._key}>
+                                            <td className="align-top pb-1">
+                                              <div className="flex items-center gap-0.5 pt-1">
+                                                <span className="text-[11px] font-black text-slate-400 w-4 text-center">{rIdx + 1}</span>
+                                                <button
+                                                  type="button"
+                                                  disabled={rIdx === 0 || savingSub}
+                                                  onClick={() => setDrafts((d) => {
+                                                    const arr = [...(d[t.key] || [])];
+                                                    if (rIdx > 0) [arr[rIdx - 1], arr[rIdx]] = [arr[rIdx], arr[rIdx - 1]];
+                                                    return { ...d, [t.key]: arr };
+                                                  })}
+                                                  className="p-1 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-primary hover:border-primary/40 disabled:opacity-30"
+                                                  title="Naikkan urutan"
+                                                >
+                                                  <ArrowUp size={12} />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={rIdx === draft.length - 1 || savingSub}
+                                                  onClick={() => setDrafts((d) => {
+                                                    const arr = [...(d[t.key] || [])];
+                                                    if (rIdx < arr.length - 1) [arr[rIdx], arr[rIdx + 1]] = [arr[rIdx + 1], arr[rIdx]];
+                                                    return { ...d, [t.key]: arr };
+                                                  })}
+                                                  className="p-1 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-primary hover:border-primary/40 disabled:opacity-30"
+                                                  title="Turunkan urutan"
+                                                >
+                                                  <ArrowDown size={12} />
+                                                </button>
+                                              </div>
+                                            </td>
                                             {t.fields.map((f) => (
                                               <td key={f.name} className="align-top pb-1">{renderEditCell(t, row, f)}</td>
                                             ))}
