@@ -17,6 +17,17 @@ const GONE_MSG = 'Data ini sudah dihapus oleh guru lain.';
 
 const readRow = (db, cfg, id) => db.prepare(`SELECT * FROM ${cfg.table} WHERE id = ?`).bind(String(id)).first();
 
+async function ensureOrtuColumn(db, err) {
+  const msg = String((err && err.message) || err);
+  if (!/no such column:\s*nama_orang_tua_wali/i.test(msg)) return false;
+  try {
+    await db.prepare('ALTER TABLE report_periods ADD COLUMN nama_orang_tua_wali TEXT').run();
+  } catch {
+    // Abaikan jika request bersamaan sudah menambahkan kolom lebih dulu
+  }
+  return true;
+}
+
 async function singleAdd(db, cfg, row) {
   const [res] = await db.batch([buildAdd(db, cfg, row, Date.now()), bumpVersion(db)]);
   const out = res.results && res.results[0];
@@ -55,7 +66,7 @@ async function singleDelete(db, cfg, params) {
   return { success: false, conflict: true, error: 'Data ini baru saja diubah oleh guru lain, jadi tidak dihapus. Muat ulang dulu untuk melihat perubahannya.', current: rowToJson(cfg, cur) };
 }
 
-async function runBatch(db, ops) {
+async function runBatch(db, ops, retried = false) {
   if (!Array.isArray(ops) || ops.length === 0) return { success: true, results: [] };
   if (ops.length > MAX_BATCH_OPS) return { success: false, error: `Terlalu banyak perubahan sekaligus (maks ${MAX_BATCH_OPS}).` };
 
@@ -98,6 +109,9 @@ async function runBatch(db, ops) {
     });
     return { success: true, results };
   } catch (err) {
+    if (!retried && await ensureOrtuColumn(db, err)) {
+      return runBatch(db, ops, true);
+    }
     if (!String((err && err.message) || err).includes(GUARD_MARK)) {
       return { success: false, error: friendlyDbError(err) };
     }
@@ -134,8 +148,17 @@ export async function onRequestPost({ request, env }) {
     const cfg = TABLES[sheetName];
     if (!cfg) return json({ success: false, error: 'sheet tidak diizinkan' });
 
-    if (action === 'add') return json(await singleAdd(db, cfg, params.row));
-    if (action === 'update') return json(await singleUpdate(db, cfg, params));
+    if (action === 'add' || action === 'update') {
+      const exec = () => (action === 'add' ? singleAdd(db, cfg, params.row) : singleUpdate(db, cfg, params));
+      try {
+        return json(await exec());
+      } catch (err) {
+        if (await ensureOrtuColumn(db, err)) {
+          return json(await exec());
+        }
+        throw err;
+      }
+    }
     if (action === 'delete') return json(await singleDelete(db, cfg, params));
 
     if (action === 'deleteFolder') {
