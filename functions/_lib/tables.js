@@ -71,7 +71,7 @@ export const TABLES = {
       S('id', 'id'), S('studentId', 'student_id'), S('kelas', 'kelas'), S('tahunAjaran', 'tahun_ajaran'), S('semester', 'semester'),
       S('kehadiranSakit', 'kehadiran_sakit'), S('kehadiranIzin', 'kehadiran_izin'), S('kehadiranAlpa', 'kehadiran_alpa'),
       S('tempatRapor', 'tempat_rapor'), S('tanggalRapor', 'tanggal_rapor'), S('tanggalIdentitas', 'tanggal_identitas'),
-      S('namaWaliKelas', 'nama_wali_kelas'), S('peringkat', 'peringkat'), S('catatanWaliKelas', 'catatan_wali_kelas'),
+      S('namaWaliKelas', 'nama_wali_kelas'), S('namaOrangTuaWali', 'nama_orang_tua_wali'), S('peringkat', 'peringkat'), S('catatanWaliKelas', 'catatan_wali_kelas'),
       S('updatedAt', 'updated_at'),
     ],
   },

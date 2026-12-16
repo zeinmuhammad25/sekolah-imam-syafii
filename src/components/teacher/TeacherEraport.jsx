@@ -4,7 +4,7 @@ import {
   Search, Plus, Pencil, Trash2, ArrowLeft, Loader2, AlertTriangle,
   FileBarChart2, FileDown, RefreshCw, Sparkles, ChevronRight, ChevronLeft,
   Users, CheckCircle2, Copy, Check, Grid, List, Table, Award, BookOpen, HeartHandshake,
-  ChevronDown, FileText
+  ChevronDown, FileText, Trophy, ArrowUp, ArrowDown
 } from 'lucide-react';
 import { fetchSchoolData, mutateRow, mutateBatch, formatSheetDate } from '../../services/gsheet';
 import { Modal, ModalFooter, ConfirmDialog, ToastNotification, Field } from './ModalKit';
@@ -29,6 +29,7 @@ const PERIOD_FIELDS = [
   { name: 'tanggalRapor', label: 'Tanggal Rapor', type: 'date' },
   { name: 'tanggalIdentitas', label: 'Tanggal Halaman Identitas (TTD Kepala Sekolah)', type: 'date' },
   { name: 'namaWaliKelas', label: 'Nama Wali Kelas', type: 'text' },
+  { name: 'namaOrangTuaWali', label: 'Nama Orang Tua / Wali (opsional)', type: 'text', placeholder: 'Untuk TTD Raport (kosongkan jika ikut Data Siswa)' },
   { name: 'peringkat', label: 'Peringkat (opsional)', type: 'text', sdOnly: true },
   { name: 'catatanWaliKelas', label: 'Catatan Guru', type: 'textarea', rows: 4 },
 ];
@@ -517,6 +518,164 @@ export default function TeacherEraport() {
   const [exportProgress, setExportProgress] = useState({ current: 0, total: 0, currentName: '' });
   const [toast, setToast] = useState(null); // { message, type: 'success'|'error'|'warning', title }
   const [confirmingMultiExportSkip, setConfirmingMultiExportSkip] = useState(null);
+
+  // Modal Peringkat Kelas (khusus SD 1 - SD 6, exclude TK)
+  const [showRankModal, setShowRankModal] = useState(false);
+  const [rankYear, setRankYear] = useState('2025/2026');
+  const [rankSemester, setRankSemester] = useState('1');
+  const [rankMode, setRankMode] = useState('top10'); // 'top10' | 'all'
+  const [rankRows, setRankRows] = useState([]);
+  const [applyingRanks, setApplyingRanks] = useState(false);
+
+  const buildRankList = (grade, tahunAjaran, semester) => {
+    const classStudents = (students || []).filter((s) => s.kelas === grade);
+    const parseVal = (v) => {
+      const s = String(v ?? '').trim();
+      if (!s) return null;
+      const n = Number(s.replace(',', '.'));
+      return isFinite(n) ? n : null;
+    };
+    const list = classStudents.map((stu) => {
+      const period = (periods || []).find(
+        (p) =>
+          String(p.studentId) === String(stu.id) &&
+          String(p.tahunAjaran) === String(tahunAjaran) &&
+          String(p.semester) === String(semester)
+      );
+      if (!period) {
+        return { student: stu, period: null, subjectCount: 0, totalScore: 0, avgNum: null };
+      }
+      const umumRows = rowsOf(subData, TABLES.umum, period.id);
+      const mulokRows = rowsOf(subData, TABLES.mulok, period.id);
+      const validNums = [...umumRows, ...mulokRows]
+        .map((r) => parseVal(r.nilaiAngka))
+        .filter((n) => n !== null);
+      const totalScore = validNums.reduce((a, b) => a + b, 0);
+      const avgNum = validNums.length ? Math.round((totalScore / validNums.length) * 100) / 100 : null;
+      return {
+        student: stu,
+        period,
+        subjectCount: validNums.length,
+        totalScore,
+        avgNum,
+      };
+    });
+    list.sort((a, b) => {
+      if (a.avgNum !== null && b.avgNum === null) return -1;
+      if (a.avgNum === null && b.avgNum !== null) return 1;
+      if (a.avgNum !== null && b.avgNum !== null) {
+        if (b.avgNum !== a.avgNum) return b.avgNum - a.avgNum;
+        if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+      }
+      return String(a.student.nama_siswa || '').localeCompare(String(b.student.nama_siswa || ''), 'id');
+    });
+    return list;
+  };
+
+  useEffect(() => {
+    if (!showRankModal) return;
+    setRankRows(buildRankList(activeGrade, rankYear, rankSemester));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showRankModal, activeGrade, rankYear, rankSemester, students, periods, subData]);
+
+  const openRankModal = () => {
+    if (activeGrade === 'TK' || activeGrade === 'Tamat') return;
+    const classStudentIds = new Set((students || []).filter((s) => s.kelas === activeGrade).map((s) => String(s.id)));
+    const classPeriods = (periods || []).filter((p) => classStudentIds.has(String(p.studentId)));
+    const latest = classPeriods[classPeriods.length - 1];
+    if (latest) {
+      if (latest.tahunAjaran) setRankYear(latest.tahunAjaran);
+      if (latest.semester) setRankSemester(String(latest.semester));
+    }
+    setShowRankModal(true);
+  };
+
+  const moveTiedRankRow = (idx, dir) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= rankRows.length) return;
+    const cur = rankRows[idx];
+    const tgt = rankRows[targetIdx];
+    if (cur.avgNum === null || tgt.avgNum === null || cur.avgNum !== tgt.avgNum) return;
+    setRankRows((prev) => {
+      const next = [...prev];
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      return next;
+    });
+  };
+
+  const rankTieFreq = useMemo(() => {
+    const map = new Map();
+    rankRows.forEach((r) => {
+      if (r.avgNum !== null) map.set(r.avgNum, (map.get(r.avgNum) || 0) + 1);
+    });
+    return map;
+  }, [rankRows]);
+
+  const handleApplyRanks = async () => {
+    setApplyingRanks(true);
+    let rankCounter = 0;
+    let updatedCount = 0;
+    let errorCount = 0;
+    const updatedPeriodsMap = new Map();
+
+    try {
+      for (const item of rankRows) {
+        if (!item.period) continue;
+        let nextPeringkat = '';
+        if (item.avgNum !== null) {
+          rankCounter += 1;
+          nextPeringkat = rankMode === 'top10' && rankCounter > 10 ? '' : String(rankCounter);
+        }
+        const currentPeringkat = String(item.period.peringkat || '').trim();
+        if (currentPeringkat === nextPeringkat) continue;
+
+        const payload = { ...item.period, peringkat: nextPeringkat };
+        delete payload.id;
+        delete payload.updatedAt;
+        const res = await mutateRow({
+          action: 'update',
+          sheetName: 'ReportPeriods',
+          id: item.period.id,
+          expectedUpdatedAt: item.period.updatedAt ?? null,
+          row: payload,
+        });
+        if (res.success) {
+          updatedCount += 1;
+          updatedPeriodsMap.set(String(item.period.id), {
+            ...item.period,
+            peringkat: nextPeringkat,
+            updatedAt: res.updatedAt ?? item.period.updatedAt,
+          });
+        } else {
+          errorCount += 1;
+        }
+      }
+
+      if (updatedPeriodsMap.size > 0) {
+        setPeriods((prev) =>
+          prev.map((p) => (updatedPeriodsMap.has(String(p.id)) ? updatedPeriodsMap.get(String(p.id)) : p))
+        );
+      }
+
+      if (errorCount > 0) {
+        showToast(
+          `${updatedCount} data semester diperbarui, ${errorCount} gagal disimpan (coba segarkan data terlebih dahulu).`,
+          'warning',
+          'Sebagian Berhasil'
+        );
+      } else if (updatedCount === 0) {
+        showToast('Peringkat pada Data Semester sudah sesuai dengan urutan saat ini.', 'success', 'Tidak Ada Perubahan');
+      } else {
+        showToast(
+          `Peringkat kelas ${activeGrade} (${rankMode === 'top10' ? '10 Besar' : 'Seluruh Siswa'}) berhasil diterapkan ke ${updatedCount} Data Semester.`,
+          'success',
+          'Peringkat Diterapkan'
+        );
+      }
+    } finally {
+      setApplyingRanks(false);
+    }
+  };
 
   // Sinkronkan nama wali kelas & tanggal saat guru mengubah pilihan Tahun Ajaran atau Semester di dalam modal
   useEffect(() => {
@@ -1398,6 +1557,16 @@ export default function TeacherEraport() {
             <FileDown size={15} className="shrink-0" />
             <span className="truncate">Unduh Rapor</span>
           </button>
+          {activeGrade !== 'TK' && activeGrade !== 'Tamat' && (
+            <button
+              onClick={openRankModal}
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl bg-amber-600 text-white hover:bg-amber-700 font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all shadow-md shadow-amber-600/20 active:scale-95 text-center"
+              title="Hitung dan terapkan peringkat kelas berdasarkan Rata-Rata Nilai Keseluruhan"
+            >
+              <Trophy size={15} className="shrink-0" />
+              <span className="truncate">Peringkat</span>
+            </button>
+          )}
           <button
             onClick={openBatchSetupModal}
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl bg-slate-900 text-white hover:bg-black font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 text-center"
@@ -2679,6 +2848,316 @@ export default function TeacherEraport() {
                     <><Loader2 size={14} className="animate-spin" /> Menyimpan Se-Kelas…</>
                   ) : (
                     <><Check size={14} /> Simpan Nilai Se-Kelas</>
+                  )}
+                </button>
+              </div>
+            </ModalFooter>
+          </Modal>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Peringkat Kelas (SD 1 - SD 6) */}
+      <AnimatePresence>
+        {showRankModal && (
+          <Modal
+            isOpen={showRankModal}
+            onClose={() => !applyingRanks && setShowRankModal(false)}
+            title={`Peringkat Kelas — ${activeGrade}`}
+            maxWidth="max-w-5xl"
+          >
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Tahun Ajaran</label>
+                  <select
+                    value={rankYear}
+                    onChange={(e) => setRankYear(e.target.value)}
+                    disabled={applyingRanks}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 bg-white outline-none"
+                  >
+                    {Array.from(new Set(['2024/2025', '2025/2026', '2026/2027', ...(periods || []).map((p) => p.tahunAjaran).filter(Boolean)]))
+                      .sort()
+                      .map((yr) => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Semester</label>
+                  <select
+                    value={rankSemester}
+                    onChange={(e) => setRankSemester(e.target.value)}
+                    disabled={applyingRanks}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 bg-white outline-none"
+                  >
+                    <option value="1">Semester 1 (Ganjil)</option>
+                    <option value="2">Semester 2 (Genap)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={applyingRanks}
+                  onClick={() => setRankMode('top10')}
+                  className={`p-3 rounded-2xl border-2 text-left transition-all ${
+                    rankMode === 'top10'
+                      ? 'border-amber-500 bg-amber-50/70'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <p className="text-xs font-black text-slate-900">Hanya 10 Besar</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Peringkat 1–10 diisi otomatis ke Data Semester; peringkat 11 ke bawah dikosongkan.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  disabled={applyingRanks}
+                  onClick={() => setRankMode('all')}
+                  className={`p-3 rounded-2xl border-2 text-left transition-all ${
+                    rankMode === 'all'
+                      ? 'border-amber-500 bg-amber-50/70'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <p className="text-xs font-black text-slate-900">Rangkingkan Seluruh Siswa</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Seluruh siswa yang memiliki nilai pada semester ini diberi nomor peringkat (1..N).
+                  </p>
+                </button>
+              </div>
+
+              {Array.from(rankTieFreq.values()).some((c) => c > 1) && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-2.5 text-xs text-amber-900">
+                  <AlertTriangle size={16} className="shrink-0 text-amber-600 mt-0.5" />
+                  <div>
+                    <p className="font-black">Ada Siswa dengan Rata-Rata Nilai Sama</p>
+                    <p className="text-[11px] mt-0.5">
+                      Gunakan tombol panah <b>↑ / ↓</b> di baris bertanda <b>Nilai Sama</b> untuk menentukan urutan peringkat sebelum klik Terapkan.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Tampilan Mobile: Kartu 1 Kolom Rapi (tanpa melebar kanan-kiri) */}
+              <div className="sm:hidden space-y-2 max-h-[380px] overflow-y-auto pr-0.5">
+                {(() => {
+                  let pos = 0;
+                  return rankRows.map((row, idx) => {
+                    let previewRank = '-';
+                    if (row.period && row.avgNum !== null) {
+                      pos += 1;
+                      previewRank = rankMode === 'top10' && pos > 10 ? '-' : `#${pos}`;
+                    }
+                    const isTied = row.avgNum !== null && (rankTieFreq.get(row.avgNum) || 0) > 1;
+                    const canMoveUp = isTied && idx > 0 && rankRows[idx - 1].avgNum === row.avgNum;
+                    const canMoveDown = isTied && idx + 1 < rankRows.length && rankRows[idx + 1].avgNum === row.avgNum;
+                    const savedRank = row.period ? String(row.period.peringkat || '').trim() : '';
+
+                    return (
+                      <div
+                        key={row.student.id}
+                        className={`rounded-2xl border p-3 space-y-2 ${
+                          isTied ? 'bg-amber-50/70 border-amber-300' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-lg text-xs font-black ${
+                                previewRank !== '-' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'
+                              }`}
+                            >
+                              {previewRank}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-bold text-xs text-slate-900 truncate">{row.student.nama_siswa}</p>
+                              {!row.period && (
+                                <p className="text-[10px] font-semibold text-rose-500">Belum ada Data Semester ini</p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-xs font-black text-slate-900">
+                              {row.avgNum !== null
+                                ? row.avgNum.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                : '-'}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-semibold">
+                              {row.subjectCount ? `${row.subjectCount} mapel` : 'Kosong'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {(isTied || savedRank) && (
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {isTied && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[10px] font-black">
+                                  Nilai Sama
+                                </span>
+                              )}
+                              {savedRank && (
+                                <span className="text-[10px] font-bold text-slate-500">
+                                  Tersimpan: #{savedRank}
+                                </span>
+                              )}
+                            </div>
+
+                            {isTied && (
+                              <div className="inline-flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={!canMoveUp || applyingRanks}
+                                  onClick={() => moveTiedRankRow(idx, -1)}
+                                  className="px-2 py-1 rounded-lg border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 disabled:opacity-30 inline-flex items-center gap-0.5 text-[10px] font-bold"
+                                >
+                                  <ArrowUp size={12} /> Naik
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canMoveDown || applyingRanks}
+                                  onClick={() => moveTiedRankRow(idx, 1)}
+                                  className="px-2 py-1 rounded-lg border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 disabled:opacity-30 inline-flex items-center gap-0.5 text-[10px] font-bold"
+                                >
+                                  <ArrowDown size={12} /> Turun
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+
+              {/* Tampilan Web / Desktop: Tabel Lebar */}
+              <div className="hidden sm:block border border-slate-200 rounded-2xl overflow-hidden max-h-[420px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10 text-[10px] font-black uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5 w-14 text-center">Rank</th>
+                      <th className="px-3 py-2.5">Nama Siswa</th>
+                      <th className="px-3 py-2.5 text-center">Mapel</th>
+                      <th className="px-3 py-2.5 text-center">Rata-Rata</th>
+                      <th className="px-3 py-2.5 text-center">Urutkan Seri</th>
+                      <th className="px-3 py-2.5 text-center">Tersimpan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(() => {
+                      let pos = 0;
+                      return rankRows.map((row, idx) => {
+                        let previewRank = '-';
+                        if (row.period && row.avgNum !== null) {
+                          pos += 1;
+                          previewRank = rankMode === 'top10' && pos > 10 ? '-' : `#${pos}`;
+                        }
+                        const isTied = row.avgNum !== null && (rankTieFreq.get(row.avgNum) || 0) > 1;
+                        const canMoveUp =
+                          isTied && idx > 0 && rankRows[idx - 1].avgNum === row.avgNum;
+                        const canMoveDown =
+                          isTied && idx + 1 < rankRows.length && rankRows[idx + 1].avgNum === row.avgNum;
+                        const savedRank = row.period ? String(row.period.peringkat || '').trim() : '';
+
+                        return (
+                          <tr
+                            key={row.student.id}
+                            className={isTied ? 'bg-amber-50/50' : 'bg-white'}
+                          >
+                            <td className="px-3 py-2.5 text-center font-black">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-lg ${
+                                  previewRank !== '-'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-slate-100 text-slate-400'
+                                }`}
+                              >
+                                {previewRank}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="font-bold text-slate-900">{row.student.nama_siswa}</div>
+                              {!row.period && (
+                                <span className="text-[10px] font-semibold text-rose-500">
+                                  Belum ada Data Semester ini
+                                </span>
+                              )}
+                              {isTied && (
+                                <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[10px] font-black">
+                                  Nilai Sama
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-semibold text-slate-600">
+                              {row.subjectCount || '-'}
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-black text-slate-800">
+                              {row.avgNum !== null
+                                ? row.avgNum.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                : '-'}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {isTied ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={!canMoveUp || applyingRanks}
+                                    onClick={() => moveTiedRankRow(idx, -1)}
+                                    className="p-1 rounded-lg border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 disabled:opacity-30"
+                                    title="Naikkan urutan"
+                                  >
+                                    <ArrowUp size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!canMoveDown || applyingRanks}
+                                    onClick={() => moveTiedRankRow(idx, 1)}
+                                    className="p-1 rounded-lg border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 disabled:opacity-30"
+                                    title="Turunkan urutan"
+                                  >
+                                    <ArrowDown size={13} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-bold text-slate-600">
+                              {savedRank ? `#${savedRank}` : <span className="text-slate-300">-</span>}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <ModalFooter>
+              <div className="flex flex-col-reverse sm:flex-row gap-2 justify-end w-full">
+                <button
+                  type="button"
+                  onClick={() => setShowRankModal(false)}
+                  disabled={applyingRanks}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs hover:bg-slate-200 transition-all text-center"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyRanks}
+                  disabled={applyingRanks || rankRows.filter((r) => r.period && r.avgNum !== null).length === 0}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-600 text-white font-black text-xs uppercase tracking-wider hover:bg-amber-700 transition-all shadow-md shadow-amber-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {applyingRanks ? (
+                    <><Loader2 size={14} className="animate-spin" /> Menerapkan…</>
+                  ) : (
+                    <><Trophy size={14} /> Terapkan ke Data Semester</>
                   )}
                 </button>
               </div>

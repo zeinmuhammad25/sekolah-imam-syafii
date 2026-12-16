@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS report_periods (
   tanggal_rapor       TEXT,
   tanggal_identitas   TEXT,
   nama_wali_kelas     TEXT,
+  nama_orang_tua_wali TEXT,
   peringkat           TEXT,
   catatan_wali_kelas  TEXT,
   updated_at          INTEGER

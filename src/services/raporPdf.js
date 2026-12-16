@@ -77,7 +77,15 @@ const terbilangLower = (n) => {
 };
 export const terbilang = (v) => {
   const n = parseScore(v);
-  return isFinite(n) ? terbilangLower(Math.round(n)).replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+  if (!isFinite(n)) return '';
+  const rounded = Math.round(n * 100) / 100;
+  const [intStr, decStr] = rounded.toFixed(2).split('.');
+  const intPart = terbilangLower(Number(intStr));
+  const cleanDec = decStr.replace(/0+$/, '');
+  const words = cleanDec
+    ? `${intPart} koma ${cleanDec.split('').map((d) => SATUAN[Number(d)]).join(' ')}`
+    : intPart;
+  return words.replace(/\b\w/g, (c) => c.toUpperCase());
 };
 const fmtNum = (n) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 const dash = (v) => (String(v ?? '').trim() ? String(v).trim() : '-');
@@ -93,6 +101,25 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
   const SCHOOL = isTK ? SCHOOL_TK : SCHOOL_SD;
   const kepsek = SCHOOL.kepalaSekolah || ' '.repeat(28);
   const anak = isTK ? 'Anak Didik' : 'Peserta Didik';
+  const ortuName = String(period.namaOrangTuaWali || student.nama_wali || student.nama_ayah || '').trim();
+  const drawOrtuSign = (cx, y, maxW = p(235)) => {
+    if (!ortuName) {
+      const lineW = p(155);
+      doc.setLineWidth(0.25);
+      doc.line(cx - lineW / 2, y + 1.8, cx + lineW / 2, y + 1.8);
+      return;
+    }
+    let size = 12;
+    font('bold', size);
+    while (size > 8.5 && width(ortuName) > maxW) {
+      size -= 0.5;
+      font('bold', size);
+    }
+    const w = width(ortuName);
+    center(ortuName, cx, y, 'bold', size);
+    doc.setLineWidth(0.25);
+    doc.line(cx - w / 2, y + 1.8, cx + w / 2, y + 1.8);
+  };
   const kelasLabel = `${KELAS_ROMAWI[kelas] || kelas} (${KELAS_ANGKA_KATA[kelas] || ''})`.replace(' ()', '');
   const semesterLabel = String(period.semester) === '2' ? 'Genap' : 'Ganjil';
   const nisn = String(student.nisn || '').trim();
@@ -271,11 +298,7 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
     center('Guru Kelas', p(515), g3, 'normal', 12);
     center('Kepala Sekolah', p(763), g3, 'normal', 12);
     const g4 = g3 + p(121);
-    font('bold', 12);
-    wrapStr(String(student.nama_ayah || '').trim() || '-', p(150)).forEach((ln, i) => {
-      center(ln, p(239), g4 + i * LH, 'bold', 12);
-      if (i === 0) { const w = width(ln); doc.setLineWidth(0.25); doc.line(p(239) - w / 2, g4 + 1.8, p(239) + w / 2, g4 + 1.8); }
-    });
+    drawOrtuSign(p(239), g4);
     underlined(String(period.namaWaliKelas || '').trim() || '-', p(515), g4);
     underlined(kepsek, p(763), g4);
   }
@@ -494,7 +517,7 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
   const tglTtd = `${SCHOOL.kabupaten}, ${tglRapor}`;
   center('Mengetahui,', p(259), s0, 'normal', 12); center('Orang Tua / Wali', p(259), s0 + p(28), 'normal', 12);
   center(tglTtd, p(755), s0, 'normal', 12); center('Wali Kelas', p(755), s0 + p(28), 'normal', 12);
-  underlined(String(student.nama_ayah || '').trim() || '-', p(259), s0 + p(149));
+  drawOrtuSign(p(259), s0 + p(149), p(260));
   underlined(String(period.namaWaliKelas || '').trim() || '-', p(755), s0 + p(149));
   center('Mengetahui,', p(515), s0 + p(275), 'normal', 12); center('Kepala Sekolah', p(515), s0 + p(303), 'normal', 12);
   underlined(kepsek, p(515), s0 + p(470));
@@ -530,11 +553,21 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
     text(String(r.nilaiAngka || '').trim() ? terbilang(r.nilaiAngka) : '-', M.x3 + PAD, yy);
     my += MR;
   });
-  const scores = mulok.map((r) => r.nilaiAngka).filter((v) => String(v ?? '').trim() !== '' && isFinite(parseScore(v))).map(parseScore);
+  const validScores = (arr) => arr.map((r) => r.nilaiAngka).filter((v) => String(v ?? '').trim() !== '' && isFinite(parseScore(v))).map(parseScore);
+  const scores = validScores(mulok);
+  const allScores = [...validScores(umum), ...scores];
   const jumlah = scores.reduce((a, b) => a + b, 0);
   const jumlahTxt = scores.length ? fmtNum(jumlah) : '-';
-  const rataTxt = scores.length ? fmtNum(jumlah / scores.length) : '-';
-  [['Jumlah Nilai', jumlahTxt, true], ['Rata-Rata', rataTxt, true], ['Peringkat', String(period.peringkat || '').trim(), false]].forEach(([lb, v, split]) => {
+  const rataVal = scores.length ? Math.round((jumlah / scores.length) * 100) / 100 : null;
+  const rataTxt = rataVal !== null ? fmtNum(rataVal) : '-';
+  const rataAllVal = allScores.length ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 100) / 100 : null;
+  const rataAllTxt = rataAllVal !== null ? fmtNum(rataAllVal) : '-';
+  [
+    ['Jumlah Nilai', jumlahTxt, true],
+    ['Rata-Rata', rataTxt, true],
+    ['Rata-Rata Nilai Keseluruhan', rataAllTxt, true],
+    ['Peringkat', String(period.peringkat || '').trim(), false],
+  ].forEach(([lb, v, split]) => {
     cell(M.x0, my, M.x2 - M.x0, MR);
     if (split) { cell(M.x2, my, M.x3 - M.x2, MR); cell(M.x3, my, M.x4 - M.x3, MR); } else cell(M.x2, my, M.x4 - M.x2, MR);
     font('normal', 12);
@@ -570,13 +603,7 @@ export async function generateRaporPdf({ student, period, umum = [], mulok = [],
   center(`Wali Kelas ${KELAS_ROMAWI[kelas] || ''}`.trim(), p(515), g3, 'normal', 12);
   center('Kepala Sekolah', p(763), g3, 'normal', 12);
   const g4 = g3 + p(121);
-  const ortu = String(student.nama_ayah || '').trim() || '-';
-  font('bold', 12);
-  const ortuLines = wrapStr(ortu, p(150));
-  ortuLines.forEach((ln, i) => {
-    center(ln, p(239), g4 + i * LH, 'bold', 12);
-    if (i === 0) { const w = width(ln); doc.setLineWidth(0.25); doc.line(p(239) - w / 2, g4 + 1.8, p(239) + w / 2, g4 + 1.8); }
-  });
+  drawOrtuSign(p(239), g4);
   underlined(String(period.namaWaliKelas || '').trim() || '-', p(515), g4);
   underlined(kepsek, p(763), g4);
 
