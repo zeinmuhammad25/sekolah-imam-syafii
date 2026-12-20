@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, MapPin, MessageCircle, School } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, MapPin, MessageCircle, School, BookOpen, Award, ExternalLink } from 'lucide-react';
 import PPDBForm from './components/PPDBForm';
 
 export default function PPDBPage() {
@@ -69,7 +69,30 @@ export default function PPDBPage() {
             </div>
 
             <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">
-              <p className="text-xs font-black uppercase tracking-wider text-slate-400">Butuh Bantuan?</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black uppercase tracking-wider text-primary">Profil Singkat Sekolah</p>
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
+                >
+                  <span>Profil Lengkap</span>
+                  <ExternalLink size={11} />
+                </Link>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-100">
+                  <p className="font-black text-amber-900 inline-flex items-center gap-1">
+                    <BookOpen size={12} /> TK Qur’an
+                  </p>
+                  <p className="text-slate-600 mt-0.5">Hafalan surat pendek, adab harian, &amp; calistung ceria.</p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                  <p className="font-black text-emerald-900 inline-flex items-center gap-1">
+                    <Award size={12} /> SD Islam
+                  </p>
+                  <p className="text-slate-600 mt-0.5">Kurikulum Merdeka, Tahfidz 3 Juz, Bahasa Arab &amp; Adab.</p>
+                </div>
+              </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Jika ada pertanyaan seputar jadwal observasi, syarat berkas, atau kuota kelas, silakan hubungi panitia PPDB via WhatsApp.
               </p>

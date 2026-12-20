@@ -239,6 +239,24 @@ export default function TeacherPPDB() {
     });
   };
 
+  const handleCopyWaBroadcast = () => {
+    const url = `${window.location.origin}/ppdb`;
+    const msg = [
+      'Bismillah. *Penerimaan Peserta Didik Baru (PPDB)*',
+      '*TK Qur’an & SD Islam Imam Syafi’i Percut*',
+      '',
+      'Membina generasi Qur’ani berakhlak mulia di atas manhaj Salaf:',
+      '• Kurikulum Merdeka + Tahfidz Al-Qur’an & Bahasa Arab',
+      '• Pembiasaan Adab & Akhlak Islami',
+      '• Alamat: Jl. Lembaga Dusun II, Desa Tanjung Rejo, Percut Sei Tuan',
+      '',
+      `Daftar online langsung melalui link berikut:\n${url}`,
+    ].join('\n');
+    navigator.clipboard.writeText(msg).then(() => {
+      showToast('Pesan undangan PPDB + link siap ditempel ke WhatsApp.', 'success', 'Pesan WA Disalin');
+    });
+  };
+
   const handleExportExcel = () => {
     if (!filteredRows.length) return;
     const sheetData = filteredRows.map((r, i) => ({
@@ -281,6 +299,15 @@ export default function TeacherPPDB() {
           >
             {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
             <span>Salin Link /ppdb</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyWaBroadcast}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 font-bold text-xs shadow-sm"
+            title="Salin teks promosi + link untuk grup WhatsApp"
+          >
+            <MessageCircle size={14} />
+            <span>Salin Teks WA</span>
           </button>
           <a
             href="/ppdb"
