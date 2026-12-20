@@ -28,7 +28,8 @@ import {
   ShieldAlert,
   ArrowLeft,
   QrCode,
-  ClipboardList
+  ClipboardList,
+  UserPlus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -138,7 +139,7 @@ export default function TeacherLayout({ children }) {
 
   // Helper cek izin akses
   const hasPermission = (permKey) => {
-    if (permKey === 'angket') return true; // semua guru yang sudah login dapat mengakses Rekap Angket Orang Tua
+    if (permKey === 'ppdb' || permKey === 'angket') return true; // semua guru yang sudah login dapat mengakses PPDB & Angket Orang Tua
     if (!currentUser) return true; // toleran saat sesi dimuat
     if (currentUser.role === 'superadmin') return true;
 
@@ -168,11 +169,11 @@ export default function TeacherLayout({ children }) {
     },
     {
       type: 'item',
-      id: 'angket',
-      name: 'Angket Orang Tua',
-      icon: ClipboardList,
-      path: '/dashboard-guru/angket',
-      perm: 'angket',
+      id: 'ppdb',
+      name: 'Pendaftaran PPDB',
+      icon: UserPlus,
+      path: '/dashboard-guru/ppdb',
+      perm: 'ppdb',
     },
     {
       type: 'group',
@@ -230,6 +231,14 @@ export default function TeacherLayout({ children }) {
         { name: 'Ganti Password', icon: KeyRound, path: '/dashboard-guru/settings', perm: 'password' },
         { name: 'Kelola Pengguna', icon: Users, path: '/dashboard-guru/users', perm: 'kelola_pengguna' },
       ],
+    },
+    {
+      type: 'item',
+      id: 'angket',
+      name: 'Angket Orang Tua',
+      icon: ClipboardList,
+      path: '/dashboard-guru/angket',
+      perm: 'angket',
     },
   ], []);
 

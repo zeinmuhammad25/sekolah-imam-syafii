@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Phone, Mail, Instagram, Facebook, Youtube, Menu, X, ArrowRight, MessageCircle, Calendar, Users, Award, Lock, GraduationCap, BookOpen, MapPin, CheckCircle2, Sparkles, ChevronRight, Building2, Shield, HeartHandshake, Compass, Layers, Check, FileText } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import PPDBForm from './components/PPDBForm'
 import TeacherLoginModal from './components/TeacherLoginModal'
 import { fetchSchoolData, formatSheetDate, extractYoutubeId } from './services/gsheet'
 
@@ -192,8 +191,8 @@ const VIDEOS_FALLBACK = [
 ];
 
 export default function Home() {
+  const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isPPDBOpen, setIsPPDBOpen] = useState(false);
   const [isTeachersModalOpen, setIsTeachersModalOpen] = useState(false);
   const [isGalleryModalOpen, setIsGalleryModalOpen] = useState(false);
   const [isNewsModalOpen, setIsNewsModalOpen] = useState(false);
@@ -361,7 +360,7 @@ export default function Home() {
 
               {/* Primary CTA: Daftar PPDB */}
               <button
-                onClick={() => setIsPPDBOpen(true)}
+                onClick={() => navigate('/ppdb')}
                 className="ml-1 bg-gradient-to-r from-primary to-forest hover:from-primary-light hover:to-primary text-ivory px-5 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 transition-all active:scale-95 flex items-center gap-2 uppercase tracking-wider"
               >
                 <span>Daftar PPDB</span>
@@ -441,7 +440,7 @@ export default function Home() {
                     Jenjang TK Qur'an & SD Islam Imam Syafi'i Percut berbasis Sunnah.
                   </p>
                   <button
-                    onClick={() => { setIsPPDBOpen(true); setIsMenuOpen(false); }}
+                    onClick={() => { setIsMenuOpen(false); navigate('/ppdb'); }}
                     className="mt-3 w-full py-2.5 px-4 bg-secondary hover:bg-secondary-light text-forest rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95"
                   >
                     <span>Daftar Online Sekarang</span>
@@ -574,7 +573,7 @@ export default function Home() {
                 Pendidikan formal berbasis Al-Qur'an dan As-Sunnah sesuai manhaj As-Salafush Sholih — membina generasi Rabbani sejak dini.
               </p>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 mb-12">
-                <button onClick={() => setIsPPDBOpen(true)} className="w-full sm:w-auto bg-primary text-ivory px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-3 hover:bg-forest transition-all shadow-xl shadow-primary/20 active:scale-95 tracking-wide">
+                <button onClick={() => navigate('/ppdb')} className="w-full sm:w-auto bg-primary text-ivory px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-3 hover:bg-forest transition-all shadow-xl shadow-primary/20 active:scale-95 tracking-wide">
                   Daftar Sekarang <ArrowRight size={18} />
                 </button>
               </div>
@@ -1313,12 +1312,11 @@ export default function Home() {
         )}
       </AnimatePresence>
 
-      <PPDBForm isOpen={isPPDBOpen} onClose={() => setIsPPDBOpen(false)} />
       <TeacherLoginModal isOpen={isTeacherLoginOpen} onClose={() => setIsTeacherLoginOpen(false)} />
 
       {/* Sticky CTA — mobile only */}
       <div className="md:hidden fixed bottom-0 inset-x-0 z-[60] p-3 bg-ivory/95 backdrop-blur-lg border-t border-primary/10 flex gap-3">
-        <button onClick={() => setIsPPDBOpen(true)} className="flex-1 bg-primary text-ivory py-3.5 rounded-xl font-bold text-xs uppercase tracking-[0.15em] flex items-center justify-center gap-2 shadow-lg shadow-primary/20 active:scale-95 transition-transform">
+        <button onClick={() => navigate('/ppdb')} className="flex-1 bg-primary text-ivory py-3.5 rounded-xl font-bold text-xs uppercase tracking-[0.15em] flex items-center justify-center gap-2 shadow-lg shadow-primary/20 active:scale-95 transition-transform">
           Daftar PPDB <ArrowRight size={16} />
         </button>
         <a href="https://wa.me/6283125755134" target="_blank" aria-label="Konsultasi via WhatsApp" className="w-14 bg-green-600 text-white rounded-xl flex items-center justify-center shadow-lg active:scale-95 transition-transform">

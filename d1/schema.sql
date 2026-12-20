@@ -72,16 +72,22 @@ CREATE TABLE IF NOT EXISTS announcements (
   updated_at INTEGER
 );
 
--- ---------- PPDB (saat ini TIDAK tersimpan sama sekali di server — lihat catatan) ----------
+-- ---------- PPDB (Penerimaan Peserta Didik Baru TK & SD) ----------
 
 CREATE TABLE IF NOT EXISTS ppdb (
-  id          TEXT PRIMARY KEY,
-  parent_name TEXT NOT NULL,
-  student_name TEXT NOT NULL,
-  phone       TEXT NOT NULL,
-  email       TEXT,
-  status      TEXT NOT NULL DEFAULT 'baru',  -- baru | dihubungi | diterima | ditolak (opsional, untuk TU)
-  created_at  INTEGER NOT NULL
+  id              TEXT PRIMARY KEY,
+  jenjang         TEXT NOT NULL DEFAULT 'SD', -- TK | SD
+  parent_name     TEXT NOT NULL,
+  student_name    TEXT NOT NULL,
+  birth_date      TEXT,
+  phone           TEXT NOT NULL,
+  address         TEXT,
+  previous_school TEXT,                       -- khusus SD (TK dikosongkan)
+  email           TEXT,
+  notes           TEXT,
+  status          TEXT NOT NULL DEFAULT 'baru',  -- baru | dihubungi | diterima | ditolak
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ppdb_created ON ppdb(created_at);
 

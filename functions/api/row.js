@@ -19,13 +19,33 @@ const readRow = (db, cfg, id) => db.prepare(`SELECT * FROM ${cfg.table} WHERE id
 
 async function ensureOrtuColumn(db, err) {
   const msg = String((err && err.message) || err);
-  if (!/no such column:\s*nama_orang_tua_wali/i.test(msg)) return false;
-  try {
-    await db.prepare('ALTER TABLE report_periods ADD COLUMN nama_orang_tua_wali TEXT').run();
-  } catch {
-    // Abaikan jika request bersamaan sudah menambahkan kolom lebih dulu
+  if (/no such column:\s*nama_orang_tua_wali/i.test(msg)) {
+    try {
+      await db.prepare('ALTER TABLE report_periods ADD COLUMN nama_orang_tua_wali TEXT').run();
+    } catch {
+      // Abaikan jika request bersamaan sudah menambahkan kolom lebih dulu
+    }
+    return true;
   }
-  return true;
+  if (/no such column:\s*(jenjang|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
+    const cols = [
+      ['jenjang', "TEXT NOT NULL DEFAULT 'SD'"],
+      ['birth_date', 'TEXT'],
+      ['address', 'TEXT'],
+      ['previous_school', 'TEXT'],
+      ['notes', 'TEXT'],
+      ['updated_at', 'INTEGER'],
+    ];
+    for (const [col, def] of cols) {
+      try {
+        await db.prepare(`ALTER TABLE ppdb ADD COLUMN ${col} ${def}`).run();
+      } catch {
+        // Kolom sudah ada
+      }
+    }
+    return true;
+  }
+  return false;
 }
 
 async function singleAdd(db, cfg, row) {

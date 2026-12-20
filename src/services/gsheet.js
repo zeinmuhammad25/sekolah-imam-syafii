@@ -70,7 +70,12 @@ export const submitPPDBForm = async (formData) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData),
     });
-    return await res.json();
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { success: false, error: 'Respons server PPDB tidak valid.' };
+    }
   } catch (error) {
     console.error('Error submitting form:', error);
     return { success: false, error: String(error) };

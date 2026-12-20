@@ -119,6 +119,18 @@ export const TABLES = {
       S('created_at', 'created_at'), S('updated_at', 'updated_at')
     ],
   },
+  PPDB: {
+    table: 'ppdb', orderCol: 'created_at',
+    fields: [
+      S('id', 'id'), S('jenjang', 'jenjang'),
+      S('parent_name', 'parent_name'), S('student_name', 'student_name'),
+      S('birth_date', 'birth_date'), S('phone', 'phone'),
+      S('address', 'address'), S('previous_school', 'previous_school'),
+      S('email', 'email'), S('notes', 'notes'),
+      S('status', 'status'), S('created_at', 'created_at'),
+      S('updatedAt', 'updated_at')
+    ],
+  },
 };
 
 // Tabel yang cuma dibaca (tidak lewat generic ROW CRUD) — sama seperti di Code.gs,

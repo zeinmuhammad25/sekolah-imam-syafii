@@ -9,6 +9,7 @@ const NewsDetail = lazy(() => import('./NewsDetail'));
 const Twibbon = lazy(() => import('./Twibbon'));
 const ParentPortal = lazy(() => import('./ParentPortal'));
 const ParentSurvey = lazy(() => import('./ParentSurvey'));
+const PPDBPage = lazy(() => import('./PPDBPage'));
 const MurajaahGame = lazy(() => import('./MurajaahGame'));
 const TeacherLayout = lazy(() => import('./components/teacher/TeacherLayout'));
 const TeacherHome = lazy(() => import('./components/teacher/TeacherHome'));
@@ -27,6 +28,7 @@ const TeacherAttendanceSettings = lazy(() => import('./components/teacher/Teache
 const TeacherStudentAttendance = lazy(() => import('./components/teacher/TeacherStudentAttendance'));
 const TeacherStudentAttendanceRecap = lazy(() => import('./components/teacher/TeacherStudentAttendanceRecap'));
 const TeacherSurveyRecap = lazy(() => import('./components/teacher/TeacherSurveyRecap'));
+const TeacherPPDB = lazy(() => import('./components/teacher/TeacherPPDB'));
 
 // Route Protection dengan Direct Login Gate & Sesi Persisten
 const ProtectedRoute = ({ children }) => {
@@ -63,6 +65,7 @@ export default function App() {
           <Route path="/cek-nilai" element={<Navigate to="/portal-ortu" replace />} />
           <Route path="/angket" element={<ParentSurvey />} />
           <Route path="/survei" element={<Navigate to="/angket" replace />} />
+          <Route path="/ppdb" element={<PPDBPage />} />
           <Route path="/game" element={<MurajaahGame />} />
           <Route path="/game/:modeSlug" element={<MurajaahGame />} />
           <Route path="/game/:modeSlug/:stage" element={<MurajaahGame />} />
@@ -162,6 +165,10 @@ export default function App() {
           <Route
             path="/dashboard-guru/angket"
             element={<ProtectedRoute><TeacherLayout><TeacherSurveyRecap /></TeacherLayout></ProtectedRoute>}
+          />
+          <Route
+            path="/dashboard-guru/ppdb"
+            element={<ProtectedRoute><TeacherLayout><TeacherPPDB /></TeacherLayout></ProtectedRoute>}
           />
 
           {/* Fallback to Home */}

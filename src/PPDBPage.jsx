@@ -1,0 +1,96 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, MapPin, MessageCircle, School } from 'lucide-react';
+import PPDBForm from './components/PPDBForm';
+
+export default function PPDBPage() {
+  return (
+    <div className="min-h-screen bg-ivory text-ink flex flex-col">
+      {/* Header Ringkas */}
+      <header className="bg-white/90 backdrop-blur-md border-b border-primary/10 sticky top-0 z-30">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+          <Link to="/" className="flex items-center gap-3 group">
+            <img
+              src="/avatars/logo-sd.png"
+              alt="Logo Sekolah Islam Imam Syafi'i"
+              className="w-10 h-10 object-contain"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-secondary">
+                Yayasan Nashirus Sunnah Percut
+              </p>
+              <h1 className="font-display text-sm sm:text-base font-bold text-primary leading-tight">
+                PPDB TK &amp; SD Islam Imam Syafi’i
+              </h1>
+            </div>
+          </Link>
+
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+          >
+            <ArrowLeft size={14} />
+            <span>Beranda</span>
+          </Link>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Info Ringkas Kiri */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-gradient-to-br from-primary via-primary to-forest text-ivory rounded-[2rem] p-6 sm:p-7 shadow-xl space-y-4">
+              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-secondary-light text-[11px] font-black uppercase tracking-wider">
+                Penerimaan Siswa Baru
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold leading-snug">
+                Bergabung Bersama Keluarga Besar Imam Syafi’i
+              </h2>
+              <p className="text-ivory/85 text-xs sm:text-sm leading-relaxed">
+                Membina generasi Qur’ani berakhlak mulia untuk jenjang <b>TK Islam</b> dan <b>SD Islam Imam Syafi’i</b>.
+              </p>
+
+              <div className="space-y-2.5 pt-2 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <School size={16} className="text-secondary-light shrink-0 mt-0.5" />
+                  <span>Tersedia pilihan pendaftaran jenjang <b>TK</b> dan <b>SD</b>.</span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 size={16} className="text-secondary-light shrink-0 mt-0.5" />
+                  <span>Pendaftaran mudah &amp; cepat — tanpa perlu membuat akun.</span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <MapPin size={16} className="text-secondary-light shrink-0 mt-0.5" />
+                  <span>Jl. Lembaga Dusun II, Desa Tanjung Rejo, Kec. Percut Sei Tuan.</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">
+              <p className="text-xs font-black uppercase tracking-wider text-slate-400">Butuh Bantuan?</p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Jika ada pertanyaan seputar jadwal observasi, syarat berkas, atau kuota kelas, silakan hubungi panitia PPDB via WhatsApp.
+              </p>
+              <a
+                href="https://wa.me/6283125755134?text=Assalamu'alaikum%2C%20saya%20ingin%20bertanya%20seputar%20PPDB%20Sekolah%20Islam%20Imam%20Syafi'i"
+                target="_blank"
+                rel="noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
+              >
+                <MessageCircle size={15} />
+                <span>Chat Panitia PPDB (WhatsApp)</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Form PPDB Kanan */}
+          <div className="lg:col-span-7">
+            <PPDBForm inline />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
