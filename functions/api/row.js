@@ -27,7 +27,7 @@ async function ensureOrtuColumn(db, err) {
     }
     return true;
   }
-  if (/no such column:\s*(jenjang|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
+  if (/(no such column:|has no column named)\s*(jenjang|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
     const cols = [
       ['jenjang', "TEXT NOT NULL DEFAULT 'SD'"],
       ['birth_date', 'TEXT'],
