@@ -1,9 +1,45 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, MapPin, MessageCircle, School, BookOpen, Award, ExternalLink } from 'lucide-react';
 import PPDBForm from './components/PPDBForm';
+import { DEFAULT_PPDB_SETTINGS, getPpdbSettings } from './services/gsheet';
 
 export default function PPDBPage() {
+  const [ppdbSettings, setPpdbSettings] = useState(DEFAULT_PPDB_SETTINGS);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPpdbSettings().then((res) => {
+      if (!cancelled && res?.settings) {
+        setPpdbSettings(res.settings);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const { academicYear, openTk, openSd } = ppdbSettings;
+
+  const statusDescription =
+    openTk && openSd ? (
+      <>
+        Pendaftaran online Tahun Ajaran <b>{academicYear}</b> dibuka untuk jenjang <b>TK Islam</b> dan <b>SD Islam</b>.
+      </>
+    ) : openTk && !openSd ? (
+      <>
+        Pendaftaran online Tahun Ajaran <b>{academicYear}</b> saat ini dibuka untuk jenjang <b>TK Islam</b> (jenjang <b>SD Islam</b> sudah ditutup).
+      </>
+    ) : !openTk && openSd ? (
+      <>
+        Pendaftaran online Tahun Ajaran <b>{academicYear}</b> saat ini dibuka untuk jenjang <b>SD Islam</b> (jenjang <b>TK Islam</b> sudah ditutup).
+      </>
+    ) : (
+      <>
+        Pendaftaran online Tahun Ajaran <b>{academicYear}</b> untuk jenjang <b>TK &amp; SD Islam</b> saat ini telah ditutup.
+      </>
+    );
+
   return (
     <div className="min-h-screen bg-ivory text-ink flex flex-col">
       {/* Header Ringkas */}
@@ -21,7 +57,7 @@ export default function PPDBPage() {
                 Yayasan Nashirus Sunnah Percut
               </p>
               <h1 className="font-display text-sm sm:text-base font-bold text-primary leading-tight">
-                PPDB TK &amp; SD Islam Imam Syafi’i
+                PPDB TK &amp; SD Islam Imam Syafi’i ({academicYear})
               </h1>
             </div>
           </Link>
@@ -43,7 +79,7 @@ export default function PPDBPage() {
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-gradient-to-br from-primary via-primary to-forest text-ivory rounded-[2rem] p-6 sm:p-7 shadow-xl space-y-4">
               <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-secondary-light text-[11px] font-black uppercase tracking-wider">
-                Penerimaan Siswa Baru
+                Penerimaan Siswa Baru &bull; TA {academicYear}
               </span>
               <h2 className="font-display text-2xl sm:text-3xl font-bold leading-snug">
                 Bergabung Bersama Keluarga Besar Imam Syafi’i
@@ -55,7 +91,7 @@ export default function PPDBPage() {
               <div className="space-y-2.5 pt-2 text-xs">
                 <div className="flex items-start gap-2.5">
                   <School size={16} className="text-secondary-light shrink-0 mt-0.5" />
-                  <span>Tersedia pilihan pendaftaran jenjang <b>TK</b> dan <b>SD</b>.</span>
+                  <span>{statusDescription}</span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 size={16} className="text-secondary-light shrink-0 mt-0.5" />
@@ -94,7 +130,7 @@ export default function PPDBPage() {
                 </div>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Jika ada pertanyaan seputar jadwal observasi, syarat berkas, atau kuota kelas, silakan hubungi panitia PPDB via WhatsApp.
+                Jika ada yang ingin ditanyakan seputar pendaftaran TK/SD, jadwal observasi, atau syarat berkas, silakan hubungi kontak WhatsApp Panitia PPDB: <b>0831-2575-5134</b>.
               </p>
               <a
                 href="https://wa.me/6283125755134?text=Assalamu'alaikum%2C%20saya%20ingin%20bertanya%20seputar%20PPDB%20Sekolah%20Islam%20Imam%20Syafi'i"
@@ -103,14 +139,14 @@ export default function PPDBPage() {
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
               >
                 <MessageCircle size={15} />
-                <span>Chat Panitia PPDB (WhatsApp)</span>
+                <span>Chat WhatsApp (0831-2575-5134)</span>
               </a>
             </div>
           </div>
 
           {/* Form PPDB Kanan */}
           <div className="lg:col-span-7">
-            <PPDBForm inline />
+            <PPDBForm inline ppdbSettings={ppdbSettings} />
           </div>
         </div>
       </main>

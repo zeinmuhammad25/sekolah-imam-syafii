@@ -252,19 +252,85 @@ export async function fetchCircularImageAsDataUrl(url, fallbackUrl = '') {
   return await fetchImageAsDataUrl(url, fallbackUrl);
 }
 
-// Generate QR Code presensi berbasis QR data URL
-// Menggunakan payload ringkas (NIS / ID siswa) dengan Error Correction Level H (High: tahan goresan hingga ~30%)
-// Hasilnya: 10x lebih cepat terdeteksi kamera, sangat tahan goresan fisik/lipatan/noda anak SD
+// Helper: Ambil payload QR resmi (prioritas NIS valid 6 digit/non-placeholder, fallback ID sekolah)
+export function getStudentQrPayload(student) {
+  const rawNis = String(student?.nis ?? '').trim();
+  const isPlaceholder = !rawNis || rawNis === '-' || rawNis.toLowerCase() === 'null' || rawNis.toLowerCase() === 'undefined';
+  const validNis = isPlaceholder ? '' : rawNis;
+  return validNis || String(student?.id ?? '').trim();
+}
+
+// Helper: Audit kesiapan QR/NIS sebelum cetak ID Card massal
+export function analyzeStudentQrReadiness(students = []) {
+  const nisBuckets = new Map();
+  const missingNis = [];
+  for (const s of students) {
+    const rawNis = String(s?.nis ?? '').trim();
+    const isMissing = !rawNis || rawNis === '-' || rawNis.toLowerCase() === 'null';
+    if (isMissing) {
+      missingNis.push(s);
+    } else {
+      if (!nisBuckets.has(rawNis)) nisBuckets.set(rawNis, []);
+      nisBuckets.get(rawNis).push(s);
+    }
+  }
+  const duplicateNis = [...nisBuckets.entries()]
+    .filter(([, list]) => list.length > 1)
+    .map(([nis, list]) => ({ nis, students: list }));
+  return {
+    total: students.length,
+    uniqueNisCount: nisBuckets.size,
+    missingNis,
+    duplicateNis,
+    isReady: missingNis.length === 0 && duplicateNis.length === 0,
+  };
+}
+
+// Helper: Gambar QR Code sebagai VEKTOR murni (doc.rect per run horizontal) agar tajam 100% tanpa blur pada DPI apa pun
+export async function drawVectorQrCodeToDoc(doc, payload, qrX, qrY, qrSize) {
+  const QRCode = (await import('qrcode')).default;
+  const qr = QRCode.create(String(payload || '').trim() || '000000', {
+    errorCorrectionLevel: 'H', // HIGH: Tahan goresan & kerusakan fisik hingga ~30%
+  });
+  const count = qr.modules.size;
+  if (!count) return false;
+  const cell = qrSize / count;
+  const overlap = 0.008; // mm: mencegah celah sub-piksel antar blok di PDF viewer
+
+  doc.setFillColor(0, 0, 0);
+  for (let row = 0; row < count; row++) {
+    let col = 0;
+    while (col < count) {
+      if (!qr.modules.get(row, col)) {
+        col++;
+        continue;
+      }
+      let endCol = col + 1;
+      while (endCol < count && qr.modules.get(row, endCol)) {
+        endCol++;
+      }
+      const rx = qrX + col * cell;
+      const ry = qrY + row * cell;
+      const rw = (endCol - col) * cell + overlap;
+      const rh = cell + overlap;
+      doc.rect(rx, ry, rw, rh, 'F');
+      col = endCol;
+    }
+  }
+  return true;
+}
+
+// Generate QR Code presensi berbasis QR data URL (untuk preview HTML modal & Zoom uji scan)
+// Menggunakan payload ringkas (NIS valid / ID siswa) dengan Error Correction Level H (High: tahan goresan hingga ~30%)
 export async function generateStudentQrCode(student) {
   try {
     const QRCode = (await import('qrcode')).default;
-    // Gunakan NIS atau ID sekolah saja (permanen, tidak terpengaruh revisi NISN)
-    const payload = String(student.nis || student.id || '').trim();
+    const payload = getStudentQrPayload(student);
 
     return await QRCode.toDataURL(payload, {
       errorCorrectionLevel: 'H', // HIGH: Tahan goresan & kerusakan fisik hingga ~30%
-      margin: 2,
-      width: 360,
+      margin: 1,
+      width: 512,
       color: {
         dark: '#000000',
         light: '#ffffff',
@@ -754,27 +820,35 @@ export async function drawCardFront(doc, student, ox, oy, isTk = false) {
     }
   }
 
-  // 6. Kotak Putih Rounded Berisi QR Code Presensi (Tahan Gores Level H, Quiet Zone Lega)
-  const qrBoxSize = 21.2; // mm
+  // 6. Kotak Putih Rounded Berisi QR Code Presensi Vektor (Anti-Blur 100%, Level H, Quiet Zone Lega)
+  const qrBoxSize = 22.0; // mm
   const qrBoxX = ox + (CARD_WIDTH - qrBoxSize) / 2;
-  // SD di oy + 61.0 (jarak aman dari NISN & pita emas); TK di oy + 61.0 jika ada NISN, oy + 59.2 jika hanya nama
-  const qrBoxY = isTk ? (hasTkNisn ? oy + 61.0 : oy + 59.2) : (oy + 61.0); // mm
+  // SD di oy + 60.8 (jarak aman dari NISN & pita emas); TK di oy + 60.8 jika ada NISN, oy + 59.0 jika hanya nama
+  const qrBoxY = isTk ? (hasTkNisn ? oy + 60.8 : oy + 59.0) : (oy + 60.8); // mm
 
-  // Kotak Putih Bersih Simetris dengan sudut rounded halus
+  // Kotak Putih Bersih Simetris dengan sudut rounded halus (berfungsi sebagai quiet zone 2.8 mm di 4 sisi)
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(255, 255, 255);
   doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 2.5, 2.5, 'F');
 
-  // Gambar QR Code (Ukuran 17.2 mm, titik tebal Level H, Quiet Zone lega di ke-4 sisi)
-  const qrDataUrl = await generateStudentQrCode(student);
-  const qrSize = 17.2; // mm (Ultra-Durable & Anti-Gores)
+  // Gambar QR Code Vektor Murni (16.4 mm, petak tebal 0.78 mm, Level H, tajam di DPI berapa pun)
+  const qrSize = 16.4; // mm
   const qrX = ox + (CARD_WIDTH - qrSize) / 2;
   const qrY = qrBoxY + (qrBoxSize - qrSize) / 2;
-  if (qrDataUrl) {
-    try {
-      doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
-    } catch (e) {
-      console.warn('Gagal render QR Code:', e);
+  try {
+    const payload = getStudentQrPayload(student);
+    const drawn = await drawVectorQrCodeToDoc(doc, payload, qrX, qrY, qrSize);
+    if (!drawn) {
+      const qrDataUrl = await generateStudentQrCode(student);
+      if (qrDataUrl) doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+    }
+  } catch (e) {
+    console.warn('Gagal render QR Code vektor:', e);
+    const qrDataUrl = await generateStudentQrCode(student);
+    if (qrDataUrl) {
+      try {
+        doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+      } catch {}
     }
   }
 

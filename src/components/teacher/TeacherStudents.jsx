@@ -110,7 +110,7 @@ const SECTIONS = [
       { name: 'nama_siswa', label: 'Nama Lengkap Siswa', type: 'text', required: true, placeholder: 'Wajib diisi (minimal 1 karakter)' },
       { name: 'nik_siswa', label: 'NIK Siswa', type: 'text', numeric: true, maxLength: 16, placeholder: '16 digit angka (boleh kosong)' },
       { name: 'nisn', label: 'NISN', type: 'text', numeric: true, maxLength: 10, placeholder: '10 digit angka (boleh kosong)', companion: 'nis' },
-      { name: 'nis', label: 'Nomor Induk Sekolah (NIS)', type: 'text', numeric: true, maxLength: 6, placeholder: '6 digit angka (boleh kosong)', isCompanion: true },
+      { name: 'nis', label: 'Nomor Induk Sekolah (NIS)', type: 'text', numeric: true, maxLength: 6, required: true, placeholder: 'Wajib 6 digit unik (Primary Key ID Card)', isCompanion: true },
       { name: 'jenis_kelamin', label: 'Jenis Kelamin', type: 'select', options: ['Laki-laki', 'Perempuan'] },
       { name: 'tempat_lahir', label: 'Tempat Lahir', type: 'text' },
       { name: 'tanggal_lahir', label: 'Tanggal Lahir', type: 'date' },
@@ -175,7 +175,7 @@ const emptyForm = () => ({
 // NIS = 6 digit, NISN = 10 digit, NIK & No. KK = 16 digit. Kosong = lolos.
 const FORMAT_RULES = {
   nisn: { regex: /^\d{10}$/, message: 'NISN harus tepat 10 angka (atau kosongkan)' },
-  nis: { regex: /^\d{6}$/, message: 'NIS harus tepat 6 angka (atau kosongkan)' },
+  nis: { regex: /^\d{6}$/, message: 'NIS wajib tepat 6 angka unik (contoh: 260001)' },
   nik_siswa: { regex: /^\d{16}$/, message: 'NIK Siswa harus tepat 16 angka (atau kosongkan)' },
   no_kk: { regex: /^\d{16}$/, message: 'No. Kartu Keluarga harus tepat 16 angka (atau kosongkan)' },
   nik_ayah: { regex: /^\d{16}$/, message: 'NIK Ayah harus tepat 16 angka (atau kosongkan)' },
@@ -183,20 +183,45 @@ const FORMAT_RULES = {
   no_hp_ortu: { regex: /^[0-9+() -]{9,18}$/, message: 'No. HP/WA Orang Tua tidak valid (9–15 angka, atau kosongkan)' },
 };
 
-const validateStudentForm = (form) => {
-  // 1. Hanya nama_siswa yang wajib minimal 1 karakter
+const suggestNextNis = (existingStudents = []) => {
+  let maxNum = 260000;
+  for (const s of existingStudents) {
+    const raw = String(s?.nis || '').trim();
+    if (/^\d{6}$/.test(raw)) {
+      const n = Number(raw);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return String(maxNum + 1).padStart(6, '0').slice(-6);
+};
+
+const validateStudentForm = (form, existingStudents = [], currentId = null) => {
+  // 1. Nama siswa & NIS wajib diisi
   const nama = String(form?.nama_siswa || '').trim();
   if (!nama) {
     return 'Nama Lengkap Siswa wajib diisi (minimal 1 karakter)';
   }
 
-  // 2. Validasi format nomor identitas / NISN / NIS (hanya diuji jika terisi)
+  const nisVal = String(form?.nis || '').trim();
+  if (!nisVal) {
+    return 'Nomor Induk Sekolah (NIS) wajib diisi (6 digit angka unik)';
+  }
+
+  // 2. Validasi format nomor identitas / NISN / NIS
   for (const [name, rule] of Object.entries(FORMAT_RULES)) {
     const v = String(form?.[name] || '').trim();
     if (v && !rule.regex.test(v)) return rule.message;
   }
 
-  // 3. Validasi tanggal lahir jika diisi
+  // 3. Penjagaan NIS unik (Primary Business Key)
+  const dupNis = (existingStudents || []).find(
+    (s) => String(s.id) !== String(currentId) && String(s.nis || '').trim() === nisVal
+  );
+  if (dupNis) {
+    return `NIS ${nisVal} sudah terdaftar atas nama ${dupNis.nama_siswa || 'siswa lain'} (${dupNis.kelas || '-'})`;
+  }
+
+  // 4. Validasi tanggal lahir jika diisi
   if (form?.tanggal_lahir) {
     const dStr = String(form.tanggal_lahir).trim();
     if (dStr && isNaN(Date.parse(dStr))) {
@@ -216,6 +241,7 @@ const IMPORT_SAMPLE = {
   nama_siswa: 'Ahmad Fauzi (CONTOH - HAPUS BARIS INI)',
   nik_siswa: '1271051705180001',
   nisn: '0123456789',
+  nis: '260001',
   jenis_kelamin: 'Laki-laki',
   tempat_lahir: 'Medan',
   tanggal_lahir: '2018-05-17',
@@ -610,7 +636,11 @@ export default function TeacherStudents() {
 
   const toggleValue = (setter, value) => setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
 
-  const openAdd = () =>{ setError(''); setExpanded(false); setEditing({ id: null, form: { ...emptyForm(), kelas: activeGrade } }); };
+  const openAdd = () => {
+    setError('');
+    setExpanded(false);
+    setEditing({ id: null, form: { ...emptyForm(), kelas: activeGrade, nis: suggestNextNis(items || []) } });
+  };
   const openEdit = (item) => {
     setError('');
     setExpanded(false);
@@ -676,7 +706,7 @@ export default function TeacherStudents() {
       status: ensuredStatus,
       agama: 'Islam',
     };
-    const err = validateStudentForm(formWithDefaults);
+    const err = validateStudentForm(formWithDefaults, items || [], editing.id);
     if (err) { setError(err); return; }
     const formToSave = formWithDefaults; // dikunci, apa pun yang terjadi di form
     // Tambah siswa baru: langsung tersimpan ke D1
@@ -801,6 +831,30 @@ export default function TeacherStudents() {
 
   const commitListChanges = async () => {
     setConfirmingListSave(false);
+    // Validasi keunikan NIS sebelum menyimpan edit massal
+    const nisOwnerMap = new Map();
+    for (const s of items || []) {
+      if (stagedDeleteIds.some((d) => String(d) === String(s.id))) continue;
+      const merged = stagedEdits[s.id] ? { ...s, ...stagedEdits[s.id] } : s;
+      const nisVal = String(merged.nis || '').trim();
+      if (!nisVal) {
+        if (stagedEdits[s.id] && Object.prototype.hasOwnProperty.call(stagedEdits[s.id], 'nis')) {
+          showToast(`NIS siswa "${merged.nama_siswa || s.id}" wajib diisi 6 digit angka.`, 'warning', 'Validasi NIS');
+          return;
+        }
+        continue;
+      }
+      if (!FORMAT_RULES.nis.regex.test(nisVal)) {
+        showToast(`NIS "${nisVal}" (${merged.nama_siswa || s.id}) harus tepat 6 angka.`, 'warning', 'Validasi NIS');
+        return;
+      }
+      if (nisOwnerMap.has(nisVal)) {
+        showToast(`NIS ${nisVal} ganda antara "${nisOwnerMap.get(nisVal)}" dan "${merged.nama_siswa || s.id}".`, 'warning', 'NIS Duplikat');
+        return;
+      }
+      nisOwnerMap.set(nisVal, merged.nama_siswa || s.id);
+    }
+
     setListSaving(true);
     const results = [];
 
@@ -875,7 +929,7 @@ export default function TeacherStudents() {
     setImportResults([]);
   };
 
-  const processImportRow = (rawRow, index, existingNiks, seenNiksInFile, existingNames, seenNamesInFile) => {
+  const processImportRow = (rawRow, index, existingNiks, seenNiksInFile, existingNames, seenNamesInFile, existingNisMap, seenNisInFile) => {
     const errors = [];
     const mapped = {};
     IMPORT_FIELDS.forEach((f) => {
@@ -933,6 +987,13 @@ export default function TeacherStudents() {
       seenNiksInFile.add(nik);
     }
 
+    const nisVal = String(mapped.nis || '').trim();
+    if (nisVal) {
+      if (existingNisMap?.has(nisVal)) errors.push(`NIS ${nisVal} sudah terdaftar atas nama ${existingNisMap.get(nisVal)}`);
+      if (seenNisInFile?.has(nisVal)) errors.push(`NIS ${nisVal} duplikat di dalam file ini`);
+      seenNisInFile?.add(nisVal);
+    }
+
     const name = normName(mapped.nama_siswa);
     if (name) {
       if (existingNames.has(name)) errors.push(`Nama siswa sudah terdaftar di data siswa (kelas ${existingNames.get(name) || '-'})`);
@@ -966,7 +1027,9 @@ export default function TeacherStudents() {
         const seenNiksInFile = new Set();
         const existingNames = new Map((items || []).filter((s) => normName(s.nama_siswa)).map((s) => [normName(s.nama_siswa), s.kelas]));
         const seenNamesInFile = new Set();
-        const processed = json.map((row, i) => processImportRow(row, i, existingNiks, seenNiksInFile, existingNames, seenNamesInFile));
+        const existingNisMap = new Map((items || []).filter((s) => String(s.nis || '').trim()).map((s) => [String(s.nis).trim(), s.nama_siswa]));
+        const seenNisInFile = new Set();
+        const processed = json.map((row, i) => processImportRow(row, i, existingNiks, seenNiksInFile, existingNames, seenNamesInFile, existingNisMap, seenNisInFile));
         setImportRows(processed);
         setImportStep('preview');
       } catch (err) {

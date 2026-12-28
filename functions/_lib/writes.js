@@ -68,7 +68,12 @@ export function buildAdd(db, cfg, rowIn, now) {
   cols.forEach((c) => { selects.push('?'); binds.push(data[c]); });
 
   let where = '';
-  if (cfg.unique) {
+  if (cfg.table === 'students') {
+    const nisVal = data.nis != null ? String(data.nis).trim() : '';
+    where = ` WHERE NOT EXISTS (SELECT 1 FROM students WHERE ${norm('nama_siswa')} = ${norm('?')}${nisVal ? ` OR TRIM(COALESCE(nis, '')) = TRIM(?)` : ''})`;
+    binds.push(data.nama_siswa ?? null);
+    if (nisVal) binds.push(nisVal);
+  } else if (cfg.unique) {
     // cfg.unique.cols = nama field JSON (sama seperti yang dikirim frontend), bukan nama kolom D1.
     const uniqCols = cfg.unique.cols.map((json) => {
       const f = cfg.fields.find(([j]) => j === json);
@@ -110,6 +115,7 @@ export function buildDelete(db, cfg, id, cas) {
 export function friendlyDbError(err) {
   const msg = String((err && err.message) || err);
   if (/FOREIGN KEY/i.test(msg)) return 'Data induknya (folder soal / semester e-raport / siswa) sudah dihapus oleh guru lain. Muat ulang halaman.';
+  if (/idx_students_nis_unique|students\.nis/i.test(msg)) return 'Nomor Induk Sekolah (NIS) sudah terdaftar pada siswa lain. Gunakan NIS yang berbeda.';
   if (/UNIQUE/i.test(msg)) return 'Data yang sama baru saja disimpan guru lain. Muat ulang lalu coba lagi.';
   return msg;
 }

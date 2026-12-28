@@ -8,6 +8,8 @@ import {
   generateStudentQrCode,
   generateSingleCardPdf,
   generateBatchA4Pdf,
+  getStudentQrPayload,
+  analyzeStudentQrReadiness,
   SCHOOL_INFO
 } from '../../services/studentIdCardPdf';
 
@@ -56,6 +58,8 @@ export default function StudentIdCardModal({
     : String(currentStudent.kelas || activeGrade || '').toUpperCase().includes('TK');
 
   const cfg = isTk ? SCHOOL_INFO.tk : SCHOOL_INFO.sd;
+  const qrReadiness = analyzeStudentQrReadiness(students);
+  const currentQrPayload = getStudentQrPayload(currentStudent);
   const isAkhwat = String(currentStudent.jenis_kelamin || '').toLowerCase().includes('p');
   const fallbackAvatar = isAkhwat ? '/avatars/akhwat.webp' : '/avatars/ikhwan.webp';
   const photoSrc = currentStudent.foto_siswa || fallbackAvatar;
@@ -413,8 +417,26 @@ export default function StudentIdCardModal({
                 {currentStudent.nama_siswa}
               </h4>
               <p className="text-xs text-slate-500 font-bold mt-0.5">
-                Kelas: <span className="text-emerald-700">{currentStudent.kelas || activeGrade}</span> • NISN: {currentStudent.nisn || '-'} • NIS: {currentStudent.nis || '-'}
+                Kelas: <span className="text-emerald-700">{currentStudent.kelas || activeGrade}</span> • NISN: {currentStudent.nisn || '-'} • NIS (QR ID): <span className="font-mono text-slate-800">{currentQrPayload || '-'}</span>
               </p>
+              {qrReadiness.total > 0 && (
+                <div className={`mt-2.5 px-3 py-2 rounded-xl border text-[11px] font-bold ${
+                  qrReadiness.isReady
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}>
+                  {qrReadiness.isReady ? (
+                    <span>
+                      QR/NIS Terverifikasi: {qrReadiness.uniqueNisCount}/{qrReadiness.total} siswa memiliki NIS unik siap scan absensi.
+                    </span>
+                  ) : (
+                    <span>
+                      Peringatan sebelum cetak: {qrReadiness.duplicateNis.length > 0 ? `${qrReadiness.duplicateNis.length} NIS ganda (${qrReadiness.duplicateNis.map((d) => d.nis).join(', ')}). ` : ''}
+                      {qrReadiness.missingNis.length > 0 ? `${qrReadiness.missingNis.length} siswa belum punya NIS (${qrReadiness.missingNis.map((s) => s.nama_siswa).join(', ')}).` : ''}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Pilihan Tema Desain */}
@@ -585,7 +607,7 @@ export default function StudentIdCardModal({
               {currentStudent.nama_siswa}
             </h4>
             <p className="text-xs font-mono font-bold text-emerald-700 mt-0.5">
-              KODE: {currentStudent.nis || currentStudent.id}
+              KODE QR: {currentQrPayload}
             </p>
             <p className="text-[11px] text-slate-400 mt-2">
               Arahkan kamera scanner ke layar ini dari jarak 15–20 cm.

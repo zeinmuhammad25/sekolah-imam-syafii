@@ -69,9 +69,11 @@ export default function TeacherStudentAttendanceRecap() {
   useEffect(() => {
     fetchSchoolData().then((data) => {
       if (data && Array.isArray(data.students)) {
-        const active = data.students.filter(
-          (s) => !s.status || String(s.status).toLowerCase().trim() !== 'alumni'
-        );
+        const active = data.students.filter((s) => {
+          const st = String(s.status || '').toLowerCase().trim();
+          const kls = String(s.kelas || '').toLowerCase().trim();
+          return !['alumni', 'lulus', 'pindah', 'keluar'].includes(st) && kls !== 'tamat';
+        });
         setStudentsList((prev) => (prev.length === 0 ? active : prev));
       }
     }).catch((err) => {

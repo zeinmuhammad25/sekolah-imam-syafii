@@ -10,6 +10,7 @@ const Twibbon = lazy(() => import('./Twibbon'));
 const ParentPortal = lazy(() => import('./ParentPortal'));
 const ParentSurvey = lazy(() => import('./ParentSurvey'));
 const PPDBPage = lazy(() => import('./PPDBPage'));
+const ArabicMasteryPage = lazy(() => import('./ArabicMasteryPage'));
 const MurajaahGame = lazy(() => import('./MurajaahGame'));
 const TeacherLayout = lazy(() => import('./components/teacher/TeacherLayout'));
 const TeacherHome = lazy(() => import('./components/teacher/TeacherHome'));
@@ -66,6 +67,8 @@ export default function App() {
           <Route path="/angket" element={<ParentSurvey />} />
           <Route path="/survei" element={<Navigate to="/angket" replace />} />
           <Route path="/ppdb" element={<PPDBPage />} />
+          <Route path="/bahasa-arab" element={<ProtectedRoute><ArabicMasteryPage /></ProtectedRoute>} />
+          <Route path="/bahasa-arab/:section" element={<ProtectedRoute><ArabicMasteryPage /></ProtectedRoute>} />
           <Route path="/game" element={<MurajaahGame />} />
           <Route path="/game/:modeSlug" element={<MurajaahGame />} />
           <Route path="/game/:modeSlug/:stage" element={<MurajaahGame />} />

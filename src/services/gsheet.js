@@ -62,6 +62,57 @@ export const describeMutationError = (res) => {
   return 'Tidak diketahui — periksa koneksi lalu coba lagi.';
 };
 
+export const DEFAULT_PPDB_SETTINGS = {
+  academicYear: '2026/2027',
+  openTk: true,
+  openSd: false,
+};
+
+export const parsePpdbSettings = (settingsRows = []) => {
+  const out = { ...DEFAULT_PPDB_SETTINGS };
+  if (!Array.isArray(settingsRows)) return out;
+  for (const row of settingsRows) {
+    if (!row) continue;
+    if (row.key === 'ppdb_academic_year' && String(row.value || '').trim()) {
+      out.academicYear = String(row.value).trim();
+    } else if (row.key === 'ppdb_open_tk') {
+      out.openTk = String(row.value) === '1' || String(row.value).toLowerCase() === 'true';
+    } else if (row.key === 'ppdb_open_sd') {
+      out.openSd = String(row.value) === '1' || String(row.value).toLowerCase() === 'true';
+    }
+  }
+  return out;
+};
+
+export const getPpdbSettings = async () => {
+  try {
+    const res = await fetch('/api/ppdb', { cache: 'no-store' });
+    const parsed = await safeJsonParse(res);
+    if (parsed && parsed.success && parsed.settings) {
+      return { success: true, settings: { ...DEFAULT_PPDB_SETTINGS, ...parsed.settings } };
+    }
+    return { success: false, settings: { ...DEFAULT_PPDB_SETTINGS }, error: parsed?.error };
+  } catch (error) {
+    console.error('Error fetching PPDB settings:', error);
+    return { success: false, settings: { ...DEFAULT_PPDB_SETTINGS }, error: String(error) };
+  }
+};
+
+export const updatePpdbSettings = async (settings) => {
+  try {
+    const res = await fetch('/api/ppdb', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(settings),
+    });
+    return await safeJsonParse(res);
+  } catch (error) {
+    console.error('Error updating PPDB settings:', error);
+    return { success: false, error: String(error) };
+  }
+};
+
 // Form PPDB publik (halaman utama) -- tanpa login.
 export const submitPPDBForm = async (formData) => {
   try {

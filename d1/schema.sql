@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS announcements (
 CREATE TABLE IF NOT EXISTS ppdb (
   id              TEXT PRIMARY KEY,
   jenjang         TEXT NOT NULL DEFAULT 'SD', -- TK | SD
+  academic_year   TEXT DEFAULT '2026/2027',
   parent_name     TEXT NOT NULL,
   student_name    TEXT NOT NULL,
   birth_date      TEXT,
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS ppdb (
   updated_at      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ppdb_created ON ppdb(created_at);
+CREATE INDEX IF NOT EXISTS idx_ppdb_year ON ppdb(academic_year);
 
 -- ---------- Data Siswa (KK) ----------
 
@@ -133,6 +135,7 @@ CREATE TABLE IF NOT EXISTS students (
 );
 CREATE INDEX IF NOT EXISTS idx_students_kelas ON students(kelas);
 CREATE INDEX IF NOT EXISTS idx_students_nama ON students(nama_siswa);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_students_nis_unique ON students(TRIM(nis)) WHERE nis IS NOT NULL AND TRIM(nis) != '';
 
 -- ---------- Bank Soal (relasional) ----------
 
@@ -401,5 +404,13 @@ CREATE TABLE IF NOT EXISTS parent_surveys (
 CREATE INDEX IF NOT EXISTS idx_parent_surveys_created ON parent_surveys(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_parent_surveys_class ON parent_surveys(student_class);
 CREATE INDEX IF NOT EXISTS idx_parent_surveys_attitude ON parent_surveys(attitude);
+
+-- ---------- Progres Belajar Bahasa Arab Lanjutan (per-user D1) ----------
+
+CREATE TABLE IF NOT EXISTS arabic_progress (
+  user_id       TEXT PRIMARY KEY REFERENCES teacher_users(id) ON DELETE CASCADE,
+  progress_json TEXT NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
 
 

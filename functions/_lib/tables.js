@@ -122,7 +122,7 @@ export const TABLES = {
   PPDB: {
     table: 'ppdb', orderCol: 'created_at',
     fields: [
-      S('id', 'id'), S('jenjang', 'jenjang'),
+      S('id', 'id'), S('jenjang', 'jenjang'), S('academic_year', 'academic_year'),
       S('parent_name', 'parent_name'), S('student_name', 'student_name'),
       S('birth_date', 'birth_date'), S('phone', 'phone'),
       S('address', 'address'), S('previous_school', 'previous_school'),

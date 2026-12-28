@@ -17,6 +17,34 @@ const GONE_MSG = 'Data ini sudah dihapus oleh guru lain.';
 
 const readRow = (db, cfg, id) => db.prepare(`SELECT * FROM ${cfg.table} WHERE id = ?`).bind(String(id)).first();
 
+let nisIndexEnsured = false;
+async function ensureStudentNisIndex(db) {
+  if (nisIndexEnsured) return;
+  try {
+    await db.prepare(
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_students_nis_unique ON students(TRIM(nis)) WHERE nis IS NOT NULL AND TRIM(nis) != ''"
+    ).run();
+    nisIndexEnsured = true;
+  } catch {
+    // Abaikan jika index sudah ada atau ada kendala non-fatal saat migrasi
+  }
+}
+
+async function validateStudentWrite(db, kind, row, excludeId = null) {
+  const hasNis = row && Object.prototype.hasOwnProperty.call(row, 'nis');
+  if (kind === 'update' && !hasNis) return null;
+  const nis = String((row && row.nis) || '').trim();
+  if (!nis) return 'Nomor Induk Sekolah (NIS) wajib diisi (6 digit angka unik).';
+  if (!/^\d{6}$/.test(nis)) return 'NIS harus tepat 6 digit angka (contoh: 260001).';
+  const conflict = excludeId != null
+    ? await db.prepare("SELECT id, nama_siswa FROM students WHERE TRIM(nis) = ? AND id != ?").bind(nis, String(excludeId)).first()
+    : await db.prepare("SELECT id, nama_siswa FROM students WHERE TRIM(nis) = ?").bind(nis).first();
+  if (conflict) {
+    return `NIS ${nis} sudah terdaftar atas nama ${conflict.nama_siswa || 'siswa lain'}.`;
+  }
+  return null;
+}
+
 async function ensureOrtuColumn(db, err) {
   const msg = String((err && err.message) || err);
   if (/no such column:\s*nama_orang_tua_wali/i.test(msg)) {
@@ -27,9 +55,10 @@ async function ensureOrtuColumn(db, err) {
     }
     return true;
   }
-  if (/(no such column:|has no column named)\s*(jenjang|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
+  if (/(no such column:|has no column named)\s*(jenjang|academic_year|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
     const cols = [
       ['jenjang', "TEXT NOT NULL DEFAULT 'SD'"],
+      ['academic_year', "TEXT DEFAULT '2026/2027'"],
       ['birth_date', 'TEXT'],
       ['address', 'TEXT'],
       ['previous_school', 'TEXT'],
@@ -49,6 +78,11 @@ async function ensureOrtuColumn(db, err) {
 }
 
 async function singleAdd(db, cfg, row) {
+  if (cfg.table === 'students') {
+    await ensureStudentNisIndex(db);
+    const nisErr = await validateStudentWrite(db, 'add', row);
+    if (nisErr) return { success: false, duplicate: true, error: nisErr };
+  }
   const [res] = await db.batch([buildAdd(db, cfg, row, Date.now()), bumpVersion(db)]);
   const out = res.results && res.results[0];
   if (!out) {
@@ -67,6 +101,11 @@ async function singleAdd(db, cfg, row) {
 
 async function singleUpdate(db, cfg, params) {
   const id = String(params.id != null ? params.id : (params.row || {}).id);
+  if (cfg.table === 'students') {
+    await ensureStudentNisIndex(db);
+    const nisErr = await validateStudentWrite(db, 'update', params.row, id);
+    if (nisErr) return { success: false, duplicate: true, error: nisErr };
+  }
   const cas = expectedVersion(params);
   const [res] = await db.batch([buildUpdate(db, cfg, id, params.row, cas, Date.now()), bumpVersion(db)]);
   const out = res.results && res.results[0];
@@ -93,10 +132,24 @@ async function runBatch(db, ops, retried = false) {
   const now = Date.now();
   const stmts = [];
   const plan = [];
+  const seenBatchNis = new Set();
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i] || {};
     const cfg = TABLES[op.sheetName];
     if (!cfg) return { success: false, error: 'sheet tidak diizinkan: ' + op.sheetName };
+    if (cfg.table === 'students' && (op.action === 'add' || op.action === 'update')) {
+      await ensureStudentNisIndex(db);
+      const excludeId = op.action === 'update' ? (op.id != null ? op.id : (op.row || {}).id) : null;
+      const nisErr = await validateStudentWrite(db, op.action, op.row, excludeId);
+      if (nisErr) return { success: false, duplicate: true, error: nisErr };
+      const nisVal = op.row && Object.prototype.hasOwnProperty.call(op.row, 'nis') ? String(op.row.nis || '').trim() : '';
+      if (nisVal) {
+        if (seenBatchNis.has(nisVal)) {
+          return { success: false, duplicate: true, error: `NIS ${nisVal} duplikat di dalam batch kiriman.` };
+        }
+        seenBatchNis.add(nisVal);
+      }
+    }
     const cas = expectedVersion(op);
     if (op.action === 'add') {
       plan.push({ i, kind: 'add', idx: stmts.length, cfg });

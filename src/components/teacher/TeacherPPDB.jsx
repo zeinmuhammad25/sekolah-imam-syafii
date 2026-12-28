@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import {
   UserPlus,
@@ -17,9 +17,20 @@ import {
   MapPin,
   Calendar,
   School,
+  SlidersHorizontal,
+  Save,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { fetchSchoolData, mutateRow } from '../../services/gsheet';
+import {
+  DEFAULT_PPDB_SETTINGS,
+  fetchSchoolData,
+  getPpdbSettings,
+  mutateRow,
+  parsePpdbSettings,
+  updatePpdbSettings,
+} from '../../services/gsheet';
 import { Modal, ModalFooter, ConfirmDialog, ToastNotification } from './ModalKit';
 
 const STATUS_META = {
@@ -29,8 +40,11 @@ const STATUS_META = {
   ditolak: { label: 'Ditolak', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
 
+const PRESET_ACADEMIC_YEARS = ['2025/2026', '2026/2027', '2027/2028', '2028/2029', '2029/2030', '2030/2031'];
+
 const EMPTY_FORM = {
-  jenjang: 'SD',
+  jenjang: 'TK',
+  academic_year: DEFAULT_PPDB_SETTINGS.academicYear,
   student_name: '',
   birth_date: '',
   parent_name: '',
@@ -40,6 +54,20 @@ const EMPTY_FORM = {
   status: 'baru',
   notes: '',
 };
+
+const YEAR_FORMAT_REGEX = /^\d{4}\/\d{4}$/;
+
+const formatYearInput = (val) => {
+  const cleaned = String(val || '').replace(/[^0-9/]/g, '');
+  const digits = cleaned.replace(/\//g, '').slice(0, 8);
+  if (digits.length > 4) {
+    return `${digits.slice(0, 4)}/${digits.slice(4)}`;
+  }
+  return cleaned.slice(0, 9);
+};
+
+const getRowAcademicYear = (row) =>
+  String(row?.academic_year || '').trim() || DEFAULT_PPDB_SETTINGS.academicYear;
 
 const toWaUrl = (phone, studentName, jenjang) => {
   let digits = String(phone || '').replace(/\D/g, '');
@@ -58,6 +86,12 @@ const fmtDate = (ts) => {
 
 export default function TeacherPPDB() {
   const [rows, setRows] = useState(null);
+  const [ppdbSettings, setPpdbSettings] = useState(DEFAULT_PPDB_SETTINGS);
+  const [settingsDraft, setSettingsDraft] = useState(DEFAULT_PPDB_SETTINGS);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const [academicYearFilter, setAcademicYearFilter] = useState(DEFAULT_PPDB_SETTINGS.academicYear);
+  const userTouchedYearFilterRef = useRef(false);
   const [jenjangFilter, setJenjangFilter] = useState('ALL'); // ALL | TK | SD
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [query, setQuery] = useState('');
@@ -75,19 +109,76 @@ export default function TeacherPPDB() {
   const showToast = (message, type = 'success', title = '') => setToast({ message, type, title });
 
   const load = async () => {
-    const data = await fetchSchoolData();
+    const [data, settingsRes] = await Promise.all([fetchSchoolData(), getPpdbSettings()]);
     const list = [...((data && data.PPDB) || [])];
-    // Terbaru di atas
     list.sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
     setRows(list);
+
+    const resolvedSettings = settingsRes?.success
+      ? settingsRes.settings
+      : parsePpdbSettings(data?.Settings);
+    setPpdbSettings(resolvedSettings);
+    setSettingsDraft(resolvedSettings);
+    if (!userTouchedYearFilterRef.current) {
+      setAcademicYearFilter(resolvedSettings.academicYear);
+    }
   };
 
   useEffect(() => {
     load();
   }, []);
 
-  const stats = useMemo(() => {
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    const cleanedYear = String(settingsDraft.academicYear || '').trim();
+    if (!YEAR_FORMAT_REGEX.test(cleanedYear)) {
+      showToast('Format Tahun Ajaran harus YYYY/YYYY (contoh: 2026/2027).', 'warning', 'Validasi Format');
+      return;
+    }
+    setSavingSettings(true);
+    const res = await updatePpdbSettings({
+      academicYear: cleanedYear,
+      openTk: Boolean(settingsDraft.openTk),
+      openSd: Boolean(settingsDraft.openSd),
+    });
+    setSavingSettings(false);
+    if (!res?.success) {
+      showToast(res?.error || 'Gagal menyimpan pengaturan PPDB.', 'error', 'Gagal');
+      return;
+    }
+    const nextSettings = res.settings || { ...settingsDraft, academicYear: cleanedYear };
+    setPpdbSettings(nextSettings);
+    setSettingsDraft(nextSettings);
+    setAcademicYearFilter(nextSettings.academicYear);
+    userTouchedYearFilterRef.current = false;
+    showToast(
+      `Pengaturan PPDB disimpan (TA ${nextSettings.academicYear} • TK: ${nextSettings.openTk ? 'Dibuka' : 'Tutup'}, SD: ${nextSettings.openSd ? 'Dibuka' : 'Tutup'}).`,
+      'success',
+      'Pengaturan Aktif'
+    );
+  };
+
+  const settingsDirty =
+    settingsDraft.academicYear.trim() !== ppdbSettings.academicYear ||
+    Boolean(settingsDraft.openTk) !== Boolean(ppdbSettings.openTk) ||
+    Boolean(settingsDraft.openSd) !== Boolean(ppdbSettings.openSd);
+  const isDraftYearValid = YEAR_FORMAT_REGEX.test(String(settingsDraft.academicYear || '').trim());
+
+  const availableYears = useMemo(() => {
+    const set = new Set(PRESET_ACADEMIC_YEARS);
+    if (ppdbSettings.academicYear) set.add(ppdbSettings.academicYear);
+    (rows || []).forEach((r) => set.add(getRowAcademicYear(r)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [rows, ppdbSettings.academicYear]);
+
+  const yearScopedRows = useMemo(() => {
     const list = rows || [];
+    if (academicYearFilter === 'ALL') return list;
+    return list.filter((r) => getRowAcademicYear(r) === academicYearFilter);
+  }, [rows, academicYearFilter]);
+
+  const stats = useMemo(() => {
+    const list = yearScopedRows;
     return {
       total: list.length,
       tk: list.filter((r) => String(r.jenjang || 'SD').toUpperCase() === 'TK').length,
@@ -95,26 +186,31 @@ export default function TeacherPPDB() {
       baru: list.filter((r) => (r.status || 'baru') === 'baru').length,
       diterima: list.filter((r) => r.status === 'diterima').length,
     };
-  }, [rows]);
+  }, [yearScopedRows]);
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (rows || []).filter((r) => {
+    return yearScopedRows.filter((r) => {
       const j = String(r.jenjang || 'SD').toUpperCase() === 'TK' ? 'TK' : 'SD';
       if (jenjangFilter !== 'ALL' && j !== jenjangFilter) return false;
       const st = r.status || 'baru';
       if (statusFilter !== 'ALL' && st !== statusFilter) return false;
       if (q) {
-        const hay = `${r.student_name || ''} ${r.parent_name || ''} ${r.phone || ''} ${r.address || ''} ${r.previous_school || ''}`.toLowerCase();
+        const hay = `${r.student_name || ''} ${r.parent_name || ''} ${r.phone || ''} ${r.address || ''} ${r.previous_school || ''} ${getRowAcademicYear(r)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [rows, jenjangFilter, statusFilter, query]);
+  }, [yearScopedRows, jenjangFilter, statusFilter, query]);
 
   const openAdd = () => {
     setEditingRow(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      jenjang: !ppdbSettings.openTk && ppdbSettings.openSd ? 'SD' : 'TK',
+      academic_year:
+        academicYearFilter !== 'ALL' ? academicYearFilter : ppdbSettings.academicYear,
+    });
     setModalOpen(true);
   };
 
@@ -123,6 +219,7 @@ export default function TeacherPPDB() {
     setEditingRow(row);
     setForm({
       jenjang,
+      academic_year: getRowAcademicYear(row),
       student_name: row.student_name || '',
       birth_date: row.birth_date || '',
       parent_name: row.parent_name || '',
@@ -141,10 +238,16 @@ export default function TeacherPPDB() {
       showToast('Nama siswa, nama orang tua, dan No. WA wajib diisi.', 'warning', 'Data Belum Lengkap');
       return;
     }
+    const cleanFormYear = String(form.academic_year || '').trim();
+    if (!YEAR_FORMAT_REGEX.test(cleanFormYear)) {
+      showToast('Format Tahun Ajaran harus YYYY/YYYY (contoh: 2026/2027).', 'warning', 'Validasi Format');
+      return;
+    }
 
     setSaving(true);
     const payload = {
       jenjang: form.jenjang === 'TK' ? 'TK' : 'SD',
+      academic_year: cleanFormYear,
       student_name: form.student_name.trim(),
       birth_date: form.birth_date.trim(),
       parent_name: form.parent_name.trim(),
@@ -185,6 +288,7 @@ export default function TeacherPPDB() {
   const handleQuickStatus = async (row, nextStatus) => {
     const payload = {
       jenjang: String(row.jenjang || 'SD').toUpperCase() === 'TK' ? 'TK' : 'SD',
+      academic_year: getRowAcademicYear(row),
       student_name: row.student_name || '',
       birth_date: row.birth_date || '',
       parent_name: row.parent_name || '',
@@ -241,9 +345,18 @@ export default function TeacherPPDB() {
 
   const handleCopyWaBroadcast = () => {
     const url = `${window.location.origin}/ppdb`;
+    const jenjangText =
+      ppdbSettings.openTk && ppdbSettings.openSd
+        ? '*TK Qur’an & SD Islam Imam Syafi’i Percut*'
+        : ppdbSettings.openTk
+        ? '*TK Qur’an Islam Imam Syafi’i Percut*'
+        : ppdbSettings.openSd
+        ? '*SD Islam Imam Syafi’i Percut*'
+        : '*TK Qur’an & SD Islam Imam Syafi’i Percut*';
+
     const msg = [
-      'Bismillah. *Penerimaan Peserta Didik Baru (PPDB)*',
-      '*TK Qur’an & SD Islam Imam Syafi’i Percut*',
+      `Bismillah. *Penerimaan Peserta Didik Baru (PPDB) TA ${ppdbSettings.academicYear}*`,
+      jenjangText,
       '',
       'Membina generasi Qur’ani berakhlak mulia di atas manhaj Salaf:',
       '• Kurikulum Merdeka + Tahfidz Al-Qur’an & Bahasa Arab',
@@ -261,6 +374,7 @@ export default function TeacherPPDB() {
     if (!filteredRows.length) return;
     const sheetData = filteredRows.map((r, i) => ({
       No: i + 1,
+      'Tahun Ajaran': getRowAcademicYear(r),
       Jenjang: String(r.jenjang || 'SD').toUpperCase(),
       'Nama Calon Siswa': r.student_name || '',
       'Tanggal Lahir': r.birth_date || '',
@@ -275,7 +389,8 @@ export default function TeacherPPDB() {
     const ws = XLSX.utils.json_to_sheet(sheetData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Pendaftar PPDB');
-    XLSX.writeFile(wb, `Pendaftar_PPDB_${jenjangFilter}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const safeYear = String(academicYearFilter).replace(/[^a-zA-Z0-9_-]/g, '-');
+    XLSX.writeFile(wb, `Pendaftar_PPDB_${safeYear}_${jenjangFilter}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   return (
@@ -287,7 +402,7 @@ export default function TeacherPPDB() {
             Pendaftaran PPDB
           </h2>
           <p className="text-slate-400 font-bold text-xs sm:text-sm mt-0.5">
-            Kelola data calon santri TK &amp; SD Islam Imam Syafi’i
+            Kelola data calon santri &amp; pengaturan Tahun Ajaran serta status Buka/Tutup TK &amp; SD
           </p>
         </div>
 
@@ -346,10 +461,119 @@ export default function TeacherPPDB() {
         </div>
       </div>
 
-      {/* Ringkasan Statistik */}
+      {/* Panel Pengaturan PPDB (Tahun Ajaran & Buka/Tutup TK & SD) */}
+      <form
+        onSubmit={handleSaveSettings}
+        className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+              <SlidersHorizontal size={15} />
+            </div>
+            <div>
+              <h3 className="text-xs sm:text-sm font-black text-slate-900">
+                Pengaturan Link Pendaftaran Publik (/ppdb)
+              </h3>
+              <p className="text-[11px] text-slate-500 font-medium">
+                Atur Tahun Ajaran aktif serta buka/tutup formulir jenjang TK dan SD secara langsung.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingSettings || !settingsDirty || !isDraftYearValid}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-forest text-white font-black text-xs disabled:opacity-45 transition-all"
+          >
+            {savingSettings ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+            <span>{savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+          {/* Tahun Ajaran Aktif */}
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
+              Tahun Ajaran Pendaftaran Aktif (YYYY/YYYY)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={9}
+              pattern="\d{4}/\d{4}"
+              value={settingsDraft.academicYear}
+              onChange={(e) =>
+                setSettingsDraft((prev) => ({ ...prev, academicYear: formatYearInput(e.target.value) }))
+              }
+              placeholder="2026/2027"
+              className={`w-full px-3 py-2 rounded-xl bg-white border text-xs font-black outline-none ${
+                isDraftYearValid
+                  ? 'border-slate-200 text-slate-800 focus:border-primary'
+                  : 'border-rose-400 text-rose-700 focus:border-rose-500'
+              }`}
+            />
+            {!isDraftYearValid && (
+              <p className="text-[10px] font-bold text-rose-600">
+                Gunakan format YYYY/YYYY (cth: 2026/2027)
+              </p>
+            )}
+          </div>
+
+          {/* Toggle PPDB TK */}
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Pendaftaran TK Islam
+              </p>
+              <p className={`text-xs font-black mt-0.5 ${settingsDraft.openTk ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {settingsDraft.openTk ? 'Sedang Dibuka' : 'Ditutup'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsDraft((prev) => ({ ...prev, openTk: !prev.openTk }))}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                settingsDraft.openTk
+                  ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              {settingsDraft.openTk ? <Unlock size={13} /> : <Lock size={13} />}
+              <span>{settingsDraft.openTk ? 'Buka' : 'Tutup'}</span>
+            </button>
+          </div>
+
+          {/* Toggle PPDB SD */}
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Pendaftaran SD Islam
+              </p>
+              <p className={`text-xs font-black mt-0.5 ${settingsDraft.openSd ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {settingsDraft.openSd ? 'Sedang Dibuka' : 'Ditutup'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsDraft((prev) => ({ ...prev, openSd: !prev.openSd }))}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                settingsDraft.openSd
+                  ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              {settingsDraft.openSd ? <Unlock size={13} /> : <Lock size={13} />}
+              <span>{settingsDraft.openSd ? 'Buka' : 'Tutup'}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {/* Ringkasan Statistik (mengikuti filter Tahun Ajaran terpilih) */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { label: 'Total Pendaftar', val: stats.total, cls: 'bg-white border-slate-200 text-slate-900' },
+          { label: `Total (${academicYearFilter === 'ALL' ? 'Semua TA' : `TA ${academicYearFilter}`})`, val: stats.total, cls: 'bg-white border-slate-200 text-slate-900' },
           { label: 'Jenjang TK', val: stats.tk, cls: 'bg-amber-50/70 border-amber-200 text-amber-900' },
           { label: 'Jenjang SD', val: stats.sd, cls: 'bg-emerald-50/70 border-emerald-200 text-emerald-900' },
           { label: 'Status Baru', val: stats.baru, cls: 'bg-sky-50/70 border-sky-200 text-sky-900' },
@@ -370,11 +594,27 @@ export default function TeacherPPDB() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama anak, orang tua, no. WA, atau alamat…"
+            placeholder="Cari nama anak, orang tua, no. WA, alamat, atau tahun ajaran…"
             className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none focus:border-primary"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={academicYearFilter}
+            onChange={(e) => {
+              userTouchedYearFilterRef.current = true;
+              setAcademicYearFilter(e.target.value);
+            }}
+            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 outline-none"
+            title="Filter Tahun Ajaran Pendaftaran"
+          >
+            <option value="ALL">Semua Tahun Ajaran</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>
+                TA {yr}{yr === ppdbSettings.academicYear ? ' (Aktif)' : ''}
+              </option>
+            ))}
+          </select>
           <select
             value={jenjangFilter}
             onChange={(e) => setJenjangFilter(e.target.value)}
@@ -413,6 +653,7 @@ export default function TeacherPPDB() {
         <div className="grid grid-cols-1 gap-3">
           {filteredRows.map((row) => {
             const jenjang = String(row.jenjang || 'SD').toUpperCase() === 'TK' ? 'TK' : 'SD';
+            const rowYear = getRowAcademicYear(row);
             const st = row.status || 'baru';
             const stMeta = STATUS_META[st] || STATUS_META.baru;
             const waUrl = toWaUrl(row.phone, row.student_name, jenjang);
@@ -432,6 +673,9 @@ export default function TeacherPPDB() {
                       }`}
                     >
                       {jenjang}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      TA {rowYear}
                     </span>
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${stMeta.badge}`}>
                       {stMeta.label}
@@ -537,29 +781,45 @@ export default function TeacherPPDB() {
           >
             <form onSubmit={handleSave}>
               <div className="p-4 sm:p-6 space-y-4">
-                <div>
-                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5">Jenjang</label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {['TK', 'SD'].map((j) => (
-                      <button
-                        key={j}
-                        type="button"
-                        onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            jenjang: j,
-                            previous_school: j === 'TK' ? '' : f.previous_school,
-                          }))
-                        }
-                        className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${
-                          form.jenjang === j
-                            ? 'border-primary bg-emerald-50 text-primary'
-                            : 'border-slate-200 bg-white text-slate-600'
-                        }`}
-                      >
-                        {j === 'TK' ? 'TK Islam Imam Syafi’i' : 'SD Islam Imam Syafi’i'}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5">Jenjang</label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {['TK', 'SD'].map((j) => (
+                        <button
+                          key={j}
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              jenjang: j,
+                              previous_school: j === 'TK' ? '' : f.previous_school,
+                            }))
+                          }
+                          className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${
+                            form.jenjang === j
+                              ? 'border-primary bg-emerald-50 text-primary'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          {j === 'TK' ? 'TK Islam Imam Syafi’i' : 'SD Islam Imam Syafi’i'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5">Tahun Ajaran (YYYY/YYYY) *</label>
+                    <input
+                      required
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={9}
+                      pattern="\d{4}/\d{4}"
+                      value={form.academic_year}
+                      onChange={(e) => setForm({ ...form, academic_year: formatYearInput(e.target.value) })}
+                      placeholder="2026/2027"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold outline-none focus:border-primary"
+                    />
                   </div>
                 </div>
 

@@ -45,19 +45,21 @@ export async function onRequestGet(context) {
     if (action === 'today_class') {
       const isAllGrades = String(kelas || '').trim().toUpperCase() === 'ALL';
 
-      // Ambil daftar siswa aktif (semua kelas untuk Mode Guru Piket, atau kelas spesifik)
+      // Ambil daftar siswa aktif (semua kelas untuk Mode Guru Piket, atau kelas spesifik; kecualikan alumni/lulus/pindah/keluar/tamat)
       const studentsRes = isAllGrades
         ? await db.prepare(`
             SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas, foto_siswa, status
             FROM students
-            WHERE (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
+            WHERE (status IS NULL OR LOWER(TRIM(status)) NOT IN ('alumni', 'lulus', 'pindah', 'keluar'))
+              AND LOWER(TRIM(COALESCE(kelas, ''))) != 'tamat'
             ORDER BY kelas ASC, nama_siswa ASC
           `).all()
         : await db.prepare(`
             SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas, foto_siswa, status
             FROM students
             WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?))
-              AND (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
+              AND (status IS NULL OR LOWER(TRIM(status)) NOT IN ('alumni', 'lulus', 'pindah', 'keluar'))
+              AND LOWER(TRIM(COALESCE(kelas, ''))) != 'tamat'
             ORDER BY nama_siswa ASC
           `).bind(kelas).all();
       const students = studentsRes.results || [];
@@ -136,11 +138,12 @@ export async function onRequestGet(context) {
       query += ' ORDER BY date DESC, kelas ASC, student_name ASC';
       const records = await db.prepare(query).bind(...params).all();
 
-      // Ambil daftar seluruh siswa aktif (Semua kelas atau kelas spesifik)
+      // Ambil daftar seluruh siswa aktif (Semua kelas atau kelas spesifik; kecualikan alumni/lulus/pindah/keluar/tamat)
       let studentsQuery = `
         SELECT id, nama_siswa, nisn, nis, jenis_kelamin, kelas
         FROM students
-        WHERE (status IS NULL OR LOWER(TRIM(status)) != 'alumni')
+        WHERE (status IS NULL OR LOWER(TRIM(status)) NOT IN ('alumni', 'lulus', 'pindah', 'keluar'))
+          AND LOWER(TRIM(COALESCE(kelas, ''))) != 'tamat'
       `;
       const studentsParams = [];
       if (kelas && kelas !== 'ALL') {

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Phone, Mail, Instagram, Facebook, Youtube, Menu, X, ArrowRight, MessageCircle, Calendar, Users, Award, Lock, GraduationCap, BookOpen, MapPin, CheckCircle2, Sparkles, ChevronRight, Building2, Shield, HeartHandshake, Compass, Layers, Check, FileText } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import TeacherLoginModal from './components/TeacherLoginModal'
-import { fetchSchoolData, formatSheetDate, extractYoutubeId } from './services/gsheet'
+import { fetchSchoolData, formatSheetDate, extractYoutubeId, parsePpdbSettings } from './services/gsheet'
 
 // Link that also accepts framer-motion props (for the animated mobile menu)
 const MotionLink = motion(Link)
@@ -204,6 +204,20 @@ export default function Home() {
   const [curriculumTab, setCurriculumTab] = useState('sd') // 'sd' | 'tk'
   const [isQuickDockOpen, setIsQuickDockOpen] = useState(true)
 
+  const ppdbConfig = parsePpdbSettings(sheetData?.Settings);
+  const ppdbOpenLabel =
+    ppdbConfig.openTk && ppdbConfig.openSd
+      ? 'SD & TK'
+      : ppdbConfig.openTk
+      ? 'TK (SD Ditutup)'
+      : ppdbConfig.openSd
+      ? 'SD (TK Ditutup)'
+      : 'DITUTUP';
+  const ppdbRunningFallback =
+    ppdbConfig.openTk || ppdbConfig.openSd
+      ? `PENDAFTARAN SISWA BARU (${ppdbOpenLabel}) TAHUN AJARAN ${ppdbConfig.academicYear} TELAH DIBUKA!`
+      : `PENDAFTARAN PPDB TAHUN AJARAN ${ppdbConfig.academicYear} SAAT INI DITUTUP.`;
+
   // Video dari sheet (title, youtube_url) -> {id, title}; jatuh ke fallback kalau kosong/belum ada ID valid
   const videos = (sheetData?.Videos || [])
     .map((v) => ({ id: extractYoutubeId(v.youtube_url), title: v.title }))
@@ -289,7 +303,7 @@ export default function Home() {
         <div className="running-text-container">
           <div className="running-text flex items-center gap-4 tracking-wide">
             <span className="inline-block w-1.5 h-1.5 bg-forest rounded-full" />
-            INFO PPDB: {sheetData?.Announcements?.find(a => a.active === 'Yes')?.text || 'PENDAFTARAN SISWA BARU (SD & TK) TAHUN AJARAN 2026/2027 TELAH DIBUKA!'}
+            INFO PPDB: {sheetData?.Announcements?.find(a => a.active === 'Yes')?.text || ppdbRunningFallback}
             <span className="inline-block w-1.5 h-1.5 bg-forest rounded-full" />
           </div>
         </div>
@@ -430,7 +444,7 @@ export default function Home() {
                   <div className="absolute top-0 right-0 translate-x-4 -translate-y-4 w-24 h-24 bg-secondary/10 rounded-full blur-xl pointer-events-none" />
                   <div className="flex items-center gap-1.5 mb-1.5">
                     <span className="px-2 py-0.5 rounded-full bg-secondary/20 text-secondary-light text-[9px] font-black tracking-wider uppercase border border-secondary/30">
-                      ★ PPDB TA 2026/2027
+                      ★ PPDB TA {ppdbConfig.academicYear}
                     </span>
                   </div>
                   <h4 className="font-display font-bold text-base text-ivory leading-snug">
