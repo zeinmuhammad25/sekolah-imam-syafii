@@ -506,7 +506,7 @@ export default function TeacherPPDB() {
               onChange={(e) =>
                 setSettingsDraft((prev) => ({ ...prev, academicYear: formatYearInput(e.target.value) }))
               }
-              placeholder="2026/2027"
+              placeholder="2027/2028"
               className={`w-full px-3 py-2 rounded-xl bg-white border text-xs font-black outline-none ${
                 isDraftYearValid
                   ? 'border-slate-200 text-slate-800 focus:border-primary'
@@ -515,7 +515,7 @@ export default function TeacherPPDB() {
             />
             {!isDraftYearValid && (
               <p className="text-[10px] font-bold text-rose-600">
-                Gunakan format YYYY/YYYY (cth: 2026/2027)
+                Gunakan format YYYY/YYYY (cth: 2027/2028)
               </p>
             )}
           </div>
@@ -817,7 +817,7 @@ export default function TeacherPPDB() {
                       pattern="\d{4}/\d{4}"
                       value={form.academic_year}
                       onChange={(e) => setForm({ ...form, academic_year: formatYearInput(e.target.value) })}
-                      placeholder="2026/2027"
+                      placeholder="2027/2028"
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold outline-none focus:border-primary"
                     />
                   </div>

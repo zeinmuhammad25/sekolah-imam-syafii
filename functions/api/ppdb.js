@@ -3,7 +3,7 @@ import { json, requireSession } from '../_lib/auth.js';
 import { bumpVersion } from '../_lib/writes.js';
 
 export const DEFAULT_PPDB_SETTINGS = {
-  academicYear: '2026/2027',
+  academicYear: '2027/2028',
   openTk: true,
   openSd: false,
 };
@@ -12,7 +12,7 @@ const PPDB_WA_NUMBER = '0831-2575-5134';
 
 const PPDB_EXTRA_COLS = [
   ['jenjang', "TEXT NOT NULL DEFAULT 'SD'"],
-  ['academic_year', "TEXT DEFAULT '2026/2027'"],
+  ['academic_year', "TEXT DEFAULT '2027/2028'"],
   ['birth_date', 'TEXT'],
   ['address', 'TEXT'],
   ['previous_school', 'TEXT'],
@@ -26,7 +26,7 @@ async function ensurePpdbTableAndColumns(db) {
       `CREATE TABLE IF NOT EXISTS ppdb (
         id TEXT PRIMARY KEY,
         jenjang TEXT NOT NULL DEFAULT 'SD',
-        academic_year TEXT DEFAULT '2026/2027',
+        academic_year TEXT DEFAULT '2027/2028',
         parent_name TEXT NOT NULL,
         student_name TEXT NOT NULL,
         birth_date TEXT,

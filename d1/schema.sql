@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS announcements (
 CREATE TABLE IF NOT EXISTS ppdb (
   id              TEXT PRIMARY KEY,
   jenjang         TEXT NOT NULL DEFAULT 'SD', -- TK | SD
-  academic_year   TEXT DEFAULT '2026/2027',
+  academic_year   TEXT DEFAULT '2027/2028',
   parent_name     TEXT NOT NULL,
   student_name    TEXT NOT NULL,
   birth_date      TEXT,

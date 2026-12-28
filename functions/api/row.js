@@ -58,7 +58,7 @@ async function ensureOrtuColumn(db, err) {
   if (/(no such column:|has no column named)\s*(jenjang|academic_year|birth_date|address|previous_school|notes|updated_at)/i.test(msg)) {
     const cols = [
       ['jenjang', "TEXT NOT NULL DEFAULT 'SD'"],
-      ['academic_year', "TEXT DEFAULT '2026/2027'"],
+      ['academic_year', "TEXT DEFAULT '2027/2028'"],
       ['birth_date', 'TEXT'],
       ['address', 'TEXT'],
       ['previous_school', 'TEXT'],

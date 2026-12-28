@@ -10,12 +10,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'https://sekolah-imam-syafii.pages.dev',
+        target: 'https://sekolahislamimamsyafii.web.id',
         changeOrigin: true,
         secure: false,
       },
       '/uploads': {
-        target: 'https://sekolah-imam-syafii.pages.dev',
+        target: 'https://sekolahislamimamsyafii.web.id',
         changeOrigin: true,
         secure: false,
       },

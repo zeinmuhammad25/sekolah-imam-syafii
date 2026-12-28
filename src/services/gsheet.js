@@ -63,7 +63,7 @@ export const describeMutationError = (res) => {
 };
 
 export const DEFAULT_PPDB_SETTINGS = {
-  academicYear: '2026/2027',
+  academicYear: '2027/2028',
   openTk: true,
   openSd: false,
 };
