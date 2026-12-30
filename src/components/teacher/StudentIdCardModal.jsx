@@ -5,9 +5,11 @@ import {
   ChevronLeft, ChevronRight, Loader2, Layers, ShieldCheck
 } from 'lucide-react';
 import {
+  IDCARD_BG_PATHS,
   generateStudentQrCode,
   generateSingleCardPdf,
   generateBatchA4Pdf,
+  pickRandomSampleStudents,
   getStudentQrPayload,
   analyzeStudentQrReadiness,
   SCHOOL_INFO
@@ -18,6 +20,7 @@ export default function StudentIdCardModal({
   onClose,
   initialStudent,
   students = [],
+  allStudents = [],
   activeGrade = 'SD 1',
   selectedStudents = []
 }) {
@@ -92,17 +95,29 @@ export default function StudentIdCardModal({
   };
 
   // Handler Download Batch Class A4 PDF (9 Kartu per Lembar A4 Portrait)
-  const handleDownloadBatch = async (batchList, label) => {
+  const handleDownloadBatch = async (batchList, label, themeOverrideParam = undefined) => {
     try {
       setGeneratingPdf(true);
       setPdfProgress(`Memproses ${batchList.length} kartu siswa ke format A4 (9 kartu/lembar)...`);
-      await generateBatchA4Pdf(batchList, label, themeMode === 'auto' ? null : isTk);
+      const overrideVal = themeOverrideParam !== undefined ? themeOverrideParam : (themeMode === 'auto' ? null : isTk);
+      await generateBatchA4Pdf(batchList, label, overrideVal);
     } catch (err) {
       alert('Gagal membuat PDF Massal: ' + err.message);
     } finally {
       setGeneratingPdf(false);
       setPdfProgress('');
     }
+  };
+
+  // Handler Sample Testing Print (Acak 40 siswa TK & SD = 5 Lembar A4)
+  const handleDownloadSampleTesting = async () => {
+    const pool = allStudents.length > 0 ? allStudents : students;
+    const sampleList = pickRandomSampleStudents(pool, 40);
+    if (sampleList.length === 0) {
+      alert('Tidak ada siswa aktif untuk dijadikan sample testing.');
+      return;
+    }
+    await handleDownloadBatch(sampleList, 'Sample_Testing_5Lembar_TK_SD', null);
   };
 
   return (
@@ -156,244 +171,84 @@ export default function StudentIdCardModal({
               </button>
             </div>
 
-            {/* Mockup Tali Lanyard Hijau & Pengait Besi (Seperti di Foto Asli) */}
-            <div className="flex flex-col items-center select-none">
-              {/* Tali Lanyard Hijau */}
-              <div className="w-10 h-7 bg-emerald-600 rounded-t-sm shadow-inner flex items-center justify-center border-x-2 border-emerald-700">
-                <div className="w-2 h-full bg-emerald-500/40" />
+            {/* CONTAINER KARTU FISIK EKSKLUSIF (Rasio 60 x 90 mm -> 270px x 405px, 1:1 Sama Dengan PDF) */}
+            <div className="relative w-[270px] h-[405px] rounded-[13px] overflow-hidden shadow-2xl select-none bg-[#fbf8f0]">
+              <img
+                src={isTk ? IDCARD_BG_PATHS.tk : IDCARD_BG_PATHS.sd}
+                alt="Latar Kartu Pelajar"
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+              />
+
+              {/* 1. Logo Sekolah (4.2 mm -> 19px, ukuran 10.4 mm -> 47px) */}
+              <img
+                src={cfg.logo}
+                alt={isTk ? 'Logo TK' : 'Logo SD'}
+                className="absolute left-1/2 -translate-x-1/2 top-[19px] w-[47px] h-[47px] object-contain drop-shadow-xs z-10 pointer-events-none"
+              />
+
+              {/* 2. Header Judul (Emerald Tua di atas Cream Pearl) */}
+              <div className="absolute inset-x-3 top-[74px] text-center z-10 pointer-events-none">
+                <h4 className="text-[#053e29] font-black text-[16px] leading-none tracking-tight uppercase">
+                  KARTU PELAJAR
+                </h4>
+                <p className="text-[#08593c] font-extrabold text-[10.5px] leading-tight tracking-tight uppercase mt-1">
+                  {isTk ? "TK QUR'AN IMAM SYAFI'I" : "SD ISLAM IMAM SYAFI'I"}
+                </p>
               </div>
-              {/* Cincin Logam & Jepitan Logam */}
-              <div className="w-6 h-3 rounded-full border-2 border-slate-400 -mt-1 bg-slate-300" />
-              <div className="w-4 h-5 border-2 border-slate-500 rounded-b-md bg-gradient-to-b from-slate-300 to-slate-400 shadow-sm" />
-            </div>
 
-            {/* CONTAINER KARTU FISIK (Rasio 60 x 90 mm -> 270px x 405px) */}
-            <div className="relative w-[270px] h-[405px] rounded-[18px] overflow-hidden shadow-2xl border border-slate-300/60 select-none -mt-1 flex flex-col justify-between">
-              {/* LUBANG TALI KARTU (Lanyard Slot Punch) */}
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 w-10 h-2 rounded-full bg-black/40 border border-white/20 z-20 pointer-events-none" />
-
-              {/* TEMA SD: DEEP EMERALD + MIHRAB GOLD + MENARA */}
-              {!isTk && (
-                <div className="absolute inset-0 w-full h-full bg-gradient-to-b from-[#064e3b] via-[#022c22] to-[#011c15] flex flex-col justify-between overflow-hidden">
-                  {/* Watermark Pola Arabesque */}
-                  <svg className="absolute inset-0 w-full h-44 opacity-20 pointer-events-none text-amber-300" xmlns="http://www.w3.org/2000/svg">
-                    <defs>
-                      <pattern id="islamicGrid" width="30" height="30" patternUnits="userSpaceOnUse">
-                        <path d="M15 0 L30 15 L15 30 L0 15 Z" fill="none" stroke="currentColor" strokeWidth="1" />
-                        <circle cx="15" cy="15" r="1.5" fill="currentColor" />
-                      </pattern>
-                    </defs>
-                    <rect width="100%" height="100%" fill="url(#islamicGrid)" />
-                  </svg>
-
-                  {/* Outline Mihrab Arch Emas di Atas */}
-                  <svg className="absolute top-4 left-0 w-full h-48 pointer-events-none" viewBox="0 0 260 190" fill="none">
-                    <path
-                      d="M 16 190 L 16 115 C 16 65, 75 30, 130 16 C 185 30, 244 65, 244 115 L 244 190"
-                      stroke="url(#goldArchGrad)"
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M 22 190 L 22 118 C 22 72, 78 40, 130 26 C 182 40, 238 72, 238 118 L 238 190"
-                      stroke="url(#goldArchGrad)"
-                      strokeWidth="1.2"
-                    />
-                    <defs>
-                      <linearGradient id="goldArchGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#fef08a" />
-                        <stop offset="40%" stopColor="#f59e0b" />
-                        <stop offset="100%" stopColor="#b45309" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-
-                  {/* Bagian Atas: Logo & Header Sekolah */}
-                  <div className="pt-7 px-3 flex flex-col items-center relative z-10 text-center">
-                    <img
-                      src={cfg.logo}
-                      alt="Logo SD"
-                      className="w-[46px] h-[46px] object-contain drop-shadow-md mb-1"
-                    />
-                    <h4 className="text-white font-black text-[12px] leading-tight tracking-wider drop-shadow-xs uppercase">
-                      KARTU PELAJAR
-                    </h4>
-                    <p className="text-[#fbbf24] font-black text-[10.5px] tracking-wide leading-tight drop-shadow-xs uppercase">
-                      SD ISLAM IMAM SYAFI'I
-                    </p>
-                  </div>
-
-                  {/* Bagian Tengah: Pas Foto Siswa Bulat dengan Double Ring Emas */}
-                  <div className="flex flex-col items-center relative z-10 my-1">
-                    <div className="w-[102px] h-[102px] rounded-full p-[3px] bg-gradient-to-tr from-[#b45309] via-[#fbbf24] to-[#fef08a] shadow-xl">
-                      <div className="w-full h-full rounded-full overflow-hidden border-2 border-[#064e3b] bg-slate-100 flex items-center justify-center">
-                        <img
-                          src={photoSrc}
-                          alt={currentStudent.nama_siswa}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Data Nama & NISN (Left-aligned colons) */}
-                    <div className="mt-2.5 px-6 w-full text-white font-black text-[10.5px] leading-snug">
-                      <div className="flex items-start">
-                        <span className="w-12 shrink-0">NAMA</span>
-                        <span className="mx-1">:</span>
-                        <span className="uppercase line-clamp-2 leading-tight flex-grow">
-                          {currentStudent.nama_siswa || 'NAMA SISWA'}
-                        </span>
-                      </div>
-                      <div className="flex items-center mt-0.5">
-                        <span className="w-12 shrink-0">NISN</span>
-                        <span className="mx-1">:</span>
-                        <span className="font-mono">
-                          {currentStudent.nisn || currentStudent.nis || currentStudent.id || '-'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bagian Bawah: QR Code Box + Menara Masjid Emas Sudut */}
-                  <div className="relative z-10 pb-2 px-3 flex flex-col items-center mt-1">
-                    {/* Kotak Putih QR Code Persegi 23x23mm (Dapat diklik untuk memperbesar saat scan tes) */}
-                    <div
-                      onClick={(e) => { e.stopPropagation(); setIsZoomQr(true); }}
-                      title="Klik untuk memperbesar QR Code agar mudah di-scan dari HP lain"
-                      className="bg-white rounded-xl p-2 shadow-lg flex items-center justify-center w-[98px] h-[98px] cursor-pointer hover:scale-105 active:scale-95 transition-all group/qr"
-                    >
-                      {qrDataUrl ? (
-                        <img src={qrDataUrl} alt="QR" className="w-[86px] h-[86px] object-contain" />
-                      ) : (
-                        <div className="w-[86px] h-[86px] flex items-center justify-center">
-                          <Loader2 className="animate-spin text-slate-400" size={20} />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Teks Scan Untuk Absensi dalam Pita Emas */}
-                    <div className="w-full mt-2 py-0.5 px-2 rounded bg-gradient-to-r from-[#b45309] via-[#fbbf24] to-[#b45309] text-center shadow-xs">
-                      <p className="text-[#022c22] font-black text-[9px] tracking-widest uppercase leading-tight">
-                        SCAN UNTUK ABSENSI
-                      </p>
-                    </div>
-
-                    {/* Siluet Menara Masjid Emas di Sudut Kiri & Kanan */}
-                    <svg className="absolute bottom-0 left-0 w-16 h-20 pointer-events-none text-amber-500" viewBox="0 0 70 90" fill="none">
-                      <path
-                        d="M 0 90 L 0 50 C 10 40, 28 20, 35 5 C 42 20, 60 40, 70 50 L 70 90 Z"
-                        fill="url(#goldMinaretGrad)"
-                      />
-                      <circle cx="35" cy="5" r="4" fill="#fef08a" />
-                      <defs>
-                        <linearGradient id="goldMinaretGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#fef08a" />
-                          <stop offset="50%" stopColor="#f59e0b" />
-                          <stop offset="100%" stopColor="#b45309" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-
-                    <svg className="absolute bottom-0 right-0 w-16 h-20 pointer-events-none text-amber-500 scale-x-[-1]" viewBox="0 0 70 90" fill="none">
-                      <path
-                        d="M 0 90 L 0 50 C 10 40, 28 20, 35 5 C 42 20, 60 40, 70 50 L 70 90 Z"
-                        fill="url(#goldMinaretGrad)"
-                      />
-                      <circle cx="35" cy="5" r="4" fill="#fef08a" />
-                    </svg>
-                  </div>
+              {/* 3. Pas Foto Bulat (center y = 39.9 mm -> 179.5px, outer 111px, ring emerald + hairline putih) */}
+              <div className="absolute left-1/2 -translate-x-1/2 top-[124px] w-[111px] h-[111px] rounded-full bg-gradient-to-br from-[#06573a] to-[#0a7a50] p-[2.5px] shadow-md z-10">
+                <div className="w-full h-full rounded-full overflow-hidden border-[1.5px] border-white bg-white flex items-center justify-center">
+                  <img
+                    src={photoSrc}
+                    alt={currentStudent.nama_siswa}
+                    className="w-full h-full rounded-full object-cover"
+                  />
                 </div>
-              )}
+              </div>
 
-              {/* TEMA TK: LIME-YELLOW + AWAN + BINTANG + GELOMBANG HIJAU */}
-              {isTk && (
-                <div className="absolute inset-0 w-full h-full bg-gradient-to-b from-[#84cc16] via-[#a3e635] to-[#facc15] flex flex-col justify-between overflow-hidden">
-                  {/* Awan Kartun Putih */}
-                  <div className="absolute top-12 left-3 w-16 h-8 bg-white rounded-full shadow-xs opacity-95 pointer-events-none before:absolute before:-top-3 before:left-3 before:w-8 before:h-8 before:bg-white before:rounded-full after:absolute after:-top-1.5 after:left-7 after:w-6 after:h-6 after:bg-white after:rounded-full" />
-                  <div className="absolute top-36 -right-2 w-16 h-8 bg-white rounded-full shadow-xs opacity-95 pointer-events-none before:absolute before:-top-3 before:left-2 before:w-8 before:h-8 before:bg-white before:rounded-full" />
-                  <div className="absolute bottom-28 -left-3 w-16 h-8 bg-white rounded-full shadow-xs opacity-95 pointer-events-none before:absolute before:-top-2 before:left-3 before:w-7 before:h-7 before:bg-white before:rounded-full" />
-
-                  {/* Bintang-Bintang Kuning */}
-                  <span className="absolute top-14 right-5 text-yellow-200 text-xl font-black">★</span>
-                  <span className="absolute top-36 left-4 text-white text-sm font-black">★</span>
-                  <span className="absolute bottom-32 right-4 text-emerald-800 text-sm font-black">★</span>
-
-                  {/* Bagian Atas: Logo & Header TK */}
-                  <div className="pt-7 px-3 flex flex-col items-center relative z-10 text-center">
-                    <img
-                      src={cfg.logo}
-                      alt="Logo TK"
-                      className="w-[48px] h-[48px] object-contain drop-shadow-md mb-1"
-                    />
-                    <h4 className="text-[#ca8a04] font-black text-[12px] leading-tight tracking-wider drop-shadow-xs uppercase">
-                      KARTU PELAJAR
-                    </h4>
-                    <p className="text-white font-black text-[10.5px] tracking-wide leading-tight drop-shadow-xs uppercase">
-                      TK QUR'AN IMAM SYAFI'I
-                    </p>
-                  </div>
-
-                  {/* Bagian Tengah: Pas Foto Siswa Bulat dengan Ring Hijau & Putih */}
-                  <div className="flex flex-col items-center relative z-10 my-1">
-                    <div className="w-[102px] h-[102px] rounded-full p-[3.5px] bg-[#15803d] shadow-xl">
-                      <div className="w-full h-full rounded-full overflow-hidden border-2 border-white bg-slate-100 flex items-center justify-center">
-                        <img
-                          src={photoSrc}
-                          alt={currentStudent.nama_siswa}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Data Nama & NISN Siswa TK */}
-                    <div className="mt-2 px-4 w-full text-center text-[#064e3b] font-black leading-tight">
-                      <div className="text-[10.5px] uppercase line-clamp-2">
-                        NAMA : {currentStudent.nama_siswa || 'MUHAMMAD ALFATIH'}
-                      </div>
-                      {String(currentStudent.nisn || '').trim() && String(currentStudent.nisn || '').trim() !== '-' && (
-                        <div className="text-[10px] font-mono mt-0.5 tracking-wide">
-                          NISN : {String(currentStudent.nisn).trim()}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bagian Bawah: Gelombang Rumput Hijau & QR Code */}
-                  <div className="relative z-10 pb-2 px-3 flex flex-col items-center">
-                    {/* Gelombang Rumput Hijau Tua */}
-                    <svg className="absolute bottom-0 left-0 w-full h-24 pointer-events-none" viewBox="0 0 260 90" fill="none">
-                      <path
-                        d="M 0 45 C 70 20, 180 55, 260 30 L 260 90 L 0 90 Z"
-                        fill="#16a34a"
-                      />
-                      <path
-                        d="M 0 55 C 90 65, 170 30, 260 48 L 260 90 L 0 90 Z"
-                        fill="#15803d"
-                      />
-                    </svg>
-
-                    {/* Kotak Putih QR Code Persegi 23x23mm (Dapat diklik untuk memperbesar saat scan tes) */}
-                    <div
-                      onClick={(e) => { e.stopPropagation(); setIsZoomQr(true); }}
-                      title="Klik untuk memperbesar QR Code agar mudah di-scan dari HP lain"
-                      className="bg-white rounded-xl p-2 shadow-lg flex items-center justify-center w-[98px] h-[98px] relative z-10 cursor-pointer hover:scale-105 active:scale-95 transition-all group/qr"
-                    >
-                      {qrDataUrl ? (
-                        <img src={qrDataUrl} alt="QR" className="w-[86px] h-[86px] object-contain" />
-                      ) : (
-                        <div className="w-[86px] h-[86px] flex items-center justify-center">
-                          <Loader2 className="animate-spin text-slate-400" size={20} />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Teks Scan Untuk Absensi */}
-                    <p className="text-white font-black text-[9px] tracking-widest uppercase mt-2.5 relative z-10 drop-shadow-xs">
-                      SCAN UNTUK ABSENSI
-                    </p>
-                  </div>
+              {/* 4. Identitas Siswa (56..60 mm -> top 244px, Teks Gelap Kontras Tinggi) */}
+              <div className="absolute inset-x-0 top-[244px] pl-[48px] pr-[18px] text-[#112a1f] font-extrabold text-[9.6px] leading-tight z-10">
+                <div className="flex items-start">
+                  <span className="w-[40px] shrink-0">NAMA</span>
+                  <span className="mx-1">:</span>
+                  <span className="uppercase line-clamp-2 flex-grow">
+                    {currentStudent.nama_siswa || 'NAMA SISWA'}
+                  </span>
                 </div>
-              )}
+                <div className="flex items-center mt-1">
+                  <span className="w-[40px] shrink-0">
+                    {String(currentStudent.nisn || '').trim() && String(currentStudent.nisn || '').trim() !== '-'
+                      ? 'NISN'
+                      : String(currentStudent.nis || '').trim() && String(currentStudent.nis || '').trim() !== '-'
+                      ? 'NIS'
+                      : 'NISN'}
+                  </span>
+                  <span className="mx-1">:</span>
+                  <span className="font-mono tracking-wide">
+                    {(String(currentStudent.nisn || '').trim() && String(currentStudent.nisn || '').trim() !== '-'
+                      ? String(currentStudent.nisn).trim()
+                      : String(currentStudent.nis || '').trim() && String(currentStudent.nis || '').trim() !== '-'
+                      ? String(currentStudent.nis).trim()
+                      : currentStudent.id || '-')}
+                  </span>
+                </div>
+              </div>
+
+              {/* 5. Kotak QR Mengapung (64.4 mm -> top 290px, 18.6 mm -> 84px, border cream hangat) */}
+              <div
+                onClick={(e) => { e.stopPropagation(); setIsZoomQr(true); }}
+                title="Klik untuk memperbesar QR Code agar mudah di-scan dari HP lain"
+                className="absolute left-1/2 -translate-x-1/2 top-[290px] w-[84px] h-[84px] bg-white rounded-[9px] p-[7px] shadow-md border border-[#dccba3] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-all z-20"
+              >
+                {qrDataUrl ? (
+                  <img src={qrDataUrl} alt="QR" className="w-[68px] h-[68px] object-contain" />
+                ) : (
+                  <div className="w-[68px] h-[68px] flex items-center justify-center">
+                    <Loader2 className="animate-spin text-slate-400" size={20} />
+                  </div>
+                )}
+              </div>
             </div>
 
             <p className="text-[11px] font-bold text-slate-400 mt-2.5">
@@ -467,7 +322,7 @@ export default function StudentIdCardModal({
                   }`}
                 >
                   <p className="font-black">Tema SD Islam</p>
-                  <p className="text-[10px] font-normal text-slate-300 mt-0.5">Deep Emerald & Gold</p>
+                  <p className="text-[10px] font-normal text-slate-300 mt-0.5">Cream Pearl &amp; Silk Curve</p>
                 </button>
                 <button
                   type="button"
@@ -478,8 +333,8 @@ export default function StudentIdCardModal({
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                   }`}
                 >
-                  <p className="font-black">Tema TK Qur'an</p>
-                  <p className="text-[10px] font-normal text-emerald-100 mt-0.5">Ceria Hijau & Kuning</p>
+                  <p className="font-black">Tema TK Qur&apos;an</p>
+                  <p className="text-[10px] font-normal text-emerald-100 mt-0.5">Cream Pearl &amp; Forest Wave</p>
                 </button>
               </div>
             </div>
@@ -530,7 +385,28 @@ export default function StudentIdCardModal({
                 <span className="text-xs font-bold bg-white/20 px-2.5 py-1 rounded-full shrink-0">A4 Massal</span>
               </button>
 
-              {/* Tombol 3: Cetak Siswa Terpilih (jika ada centang) */}
+              {/* Tombol 3: Cetak Sample Testing Acak TK & SD (5 Lembar A4 • 40 ID Card) */}
+              <button
+                type="button"
+                onClick={handleDownloadSampleTesting}
+                disabled={generatingPdf || (allStudents.length === 0 && students.length === 0)}
+                className="w-full flex items-center justify-between p-4 rounded-2xl bg-indigo-700 text-white font-black text-sm hover:bg-indigo-800 transition-all shadow-md active:scale-98 disabled:opacity-50"
+              >
+                <div className="flex items-center gap-3 text-left">
+                  <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                    <Sparkles size={18} />
+                  </div>
+                  <div>
+                    <p className="font-black">Cetak Sample Testing (5 Lembar • 40 Kartu Acak TK &amp; SD)</p>
+                    <p className="text-xs text-indigo-200 font-normal">
+                      Mengambil acak hingga 40 siswa aktif TK + SD untuk uji hasil cetak sebelum serah pihak print
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-bold bg-white/20 px-2.5 py-1 rounded-full shrink-0">Sample 5 Hal</span>
+              </button>
+
+              {/* Tombol 4: Cetak Siswa Terpilih (jika ada centang) */}
               {selectedStudents.length > 0 && (
                 <button
                   type="button"

@@ -30,3 +30,6 @@ dist-ssr
 scripts/migrate/dump.json
 scripts/migrate/insert.sql
 scripts/migrate/seed-teacher.sql
+
+# Katalog desain & mockup kartu/lanyard lokal
+/image/

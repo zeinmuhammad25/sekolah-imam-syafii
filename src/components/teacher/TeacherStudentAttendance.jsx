@@ -1586,6 +1586,7 @@ export default function TeacherStudentAttendance() {
             ? students.filter((s) => String(s.kelas || '').trim() === String(idCardStudent.kelas || '').trim())
             : gradeStudents
         }
+        allStudents={students}
         activeGrade={idCardStudent?.kelas || (filterGrade === 'ALL' ? 'SD 1' : filterGrade)}
       />
 

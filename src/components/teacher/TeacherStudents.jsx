@@ -2128,6 +2128,7 @@ export default function TeacherStudents() {
         onClose={() => setIdCardModalOpen(false)}
         initialStudent={idCardStudent}
         students={filtered}
+        allStudents={items}
         activeGrade={activeGrade}
         selectedStudents={(items || []).filter((s) => checkedIds.includes(s.id))}
       />
