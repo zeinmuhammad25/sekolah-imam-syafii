@@ -19,7 +19,8 @@ import {
   Calendar,
   Layers,
   HeartHandshake,
-  QrCode
+  QrCode,
+  Wallet
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchSchoolData } from '../../services/gsheet';
@@ -261,6 +262,13 @@ export default function TeacherHome() {
               >
                 <Clock size={16} />
                 <span>Absensi Mandiri</span>
+              </Link>
+              <Link
+                to="/dashboard-guru/bos"
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/30 text-xs font-black active:scale-95 transition-all"
+              >
+                <Wallet size={16} />
+                <span>Wajib Lapor BOS</span>
               </Link>
             </div>
           </div>

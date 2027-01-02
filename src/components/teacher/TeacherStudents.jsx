@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import {
   Plus, Pencil, Trash2, Eye, ArrowUpCircle, LogOut, Search, Download, Loader2, AlertTriangle, FolderOpen,
   FileSpreadsheet, UploadCloud, CheckCircle2, XCircle, FileDown, RefreshCw, Camera, User, Sparkles, Image as ImageIcon,
-  CreditCard, QrCode, Clipboard,
+  CreditCard, QrCode, Clipboard, Move,
 } from 'lucide-react';
 import {
   fetchSchoolData, mutateRow, mutateBatch, moveKKFile, formatSheetDate, formatSheetDateDMY,
@@ -12,6 +12,7 @@ import {
 } from '../../services/gsheet';
 import { Modal, ModalFooter, ConfirmDialog, Thumb, Field, ToastNotification } from './ModalKit';
 import StudentIdCardModal from './StudentIdCardModal';
+import PhotoAdjustModal from './PhotoAdjustModal';
 import { replacePhotoBackgroundWithRed, loadMediaPipeSelfieSegmentation } from '../../services/photoSegmenter';
 
 // Taksonomi kelas — "Tamat" mengikuti SD 6, dipakai sebagai tab tersendiri untuk siswa yang sudah lulus.
@@ -306,6 +307,7 @@ export default function TeacherStudents() {
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
   const [autoRedOnUpload, setAutoRedOnUpload] = useState(true);
   const [isChangingSingleBg, setIsChangingSingleBg] = useState(false);
+  const [photoAdjustOpen, setPhotoAdjustOpen] = useState(false);
 
   // ---- Batch Latar Merah Pas Foto AI State ----
   const [batchAutoRedOpen, setBatchAutoRedOpen] = useState(false);
@@ -1468,6 +1470,19 @@ export default function TeacherStudents() {
                       {editing.form.foto_siswa && (
                         <button
                           type="button"
+                          onClick={() => setPhotoAdjustOpen(true)}
+                          disabled={photoUploading || saving || isChangingSingleBg}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-black text-xs border border-amber-200 transition-all active:scale-95 shadow-2xs"
+                          title="Atur posisi, zoom, dan cek pratinjau lingkaran ID Card"
+                        >
+                          <Move size={13} className="text-amber-700" />
+                          <span>Atur Posisi / Zoom</span>
+                        </button>
+                      )}
+
+                      {editing.form.foto_siswa && (
+                        <button
+                          type="button"
                           onClick={handleSinglePhotoChangeToRed}
                           disabled={photoUploading || saving || isChangingSingleBg}
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs border border-rose-200 transition-all active:scale-95 shadow-2xs"
@@ -2131,6 +2146,15 @@ export default function TeacherStudents() {
         allStudents={items}
         activeGrade={activeGrade}
         selectedStudents={(items || []).filter((s) => checkedIds.includes(s.id))}
+      />
+
+      {/* Modal Editor Posisi, Zoom & Pratinjau Lingkaran Foto Siswa */}
+      <PhotoAdjustModal
+        isOpen={photoAdjustOpen}
+        imageUrl={editing?.form?.foto_siswa || ''}
+        studentName={editing?.form?.nama_siswa || 'Siswa'}
+        onClose={() => setPhotoAdjustOpen(false)}
+        onSaveFile={(adjustedFile) => handleStudentPhotoUpload(adjustedFile, false)}
       />
 
       {/* Modal Batch Latar Merah Pas Foto Resmi Siswa (AI) */}

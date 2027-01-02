@@ -413,4 +413,31 @@ CREATE TABLE IF NOT EXISTS arabic_progress (
   updated_at    INTEGER NOT NULL
 );
 
+-- ---------- Pelaporan & Realisasi BOSP Reguler Bulanan ----------
+
+CREATE TABLE IF NOT EXISTS bos_realizations (
+  id               TEXT PRIMARY KEY,              -- "<fiscal_year>-m<month>-<item_key>"
+  fiscal_year      INTEGER NOT NULL DEFAULT 2027,
+  month_number     INTEGER NOT NULL,              -- 1..12
+  item_key         TEXT NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'belum', -- 'belum' | 'proses' | 'lengkap'
+  checked_items    TEXT DEFAULT '[]',             -- JSON array index berkas yang sudah terpenuhi
+  custom_reports   TEXT DEFAULT '[]',             -- JSON array item checklist manual tambahan per pos
+  pic_name         TEXT,
+  realized_amount  INTEGER,
+  realization_date TEXT,
+  receipt_no       TEXT,
+  vendor_name      TEXT,
+  evidence_note    TEXT,
+  evidence_url     TEXT,
+  evidence_files   TEXT DEFAULT '[]',             -- JSON array [{ id, label, url, uploadedAt }]
+  shifted_to_month INTEGER,                       -- 1..12 (> month_number) jika kegiatan mundur
+  shift_reason     TEXT,                          -- Alasan wajib bila digeser ke bulan selanjutnya
+  updated_by       TEXT,
+  updated_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bos_year_month ON bos_realizations(fiscal_year, month_number);
+
+
+
 

@@ -219,16 +219,13 @@ export const compressImageBeforeUpload = (file, maxWidth = 1600, maxHeight = 160
       img.onload = () => {
         let width = img.width;
         let height = img.height;
+        const wasResized = width > maxWidth || height > maxHeight;
 
-        // Resize proporsional jika melampaui batas maksimum
-        if (width > maxWidth || height > maxHeight) {
-          if (width > height) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          } else {
-            width = Math.round((width * maxHeight) / height);
-            maxHeight = height;
-          }
+        // Resize proporsional jika melampaui batas maksimum (landscape & portrait)
+        if (wasResized) {
+          const ratio = Math.min(maxWidth / width, maxHeight / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
 
         const canvas = document.createElement('canvas');
@@ -237,16 +234,12 @@ export const compressImageBeforeUpload = (file, maxWidth = 1600, maxHeight = 160
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Pilih WebP jika didukung, atau JPEG dengan kualitas optimal
-        const mimeType = 'image/webp';
-        const dataUrl = canvas.toDataURL(mimeType, quality);
-        
-        // Buat file baru dari blob jika perlu, atau kembalikan object berisi dataUrl
+        // Konversi ke WebP dengan kualitas optimal untuk hemat storage R2
         canvas.toBlob((blob) => {
-          if (!blob) {
+          if (!blob || (!wasResized && blob.size >= file.size)) {
             return resolve(file);
           }
-          const baseName = file.name.replace(/\.[^/.]+$/, '');
+          const baseName = (file.name || 'foto').replace(/\.[^/.]+$/, '');
           const compressedFile = new File([blob], `${baseName}.webp`, {
             type: 'image/webp',
             lastModified: Date.now(),
@@ -263,11 +256,11 @@ export const compressImageBeforeUpload = (file, maxWidth = 1600, maxHeight = 160
 };
 
 // Admin: upload foto -> Cloudflare R2 -> { success, url }. Wajib login (dengan auto-kompresi).
-export const uploadImage = async (file) => {
+export const uploadImage = async (file, { maxWidth = 1600, maxHeight = 1600, quality = 0.82 } = {}) => {
   try {
     let processedFile = file;
     try {
-      processedFile = await compressImageBeforeUpload(file);
+      processedFile = await compressImageBeforeUpload(file, maxWidth, maxHeight, quality);
     } catch (compErr) {
       console.warn('Image compression fallback to original:', compErr);
       processedFile = file;

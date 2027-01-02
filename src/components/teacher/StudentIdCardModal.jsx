@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import {
   IDCARD_BG_PATHS,
+  fetchCircularImageAsDataUrl,
   generateStudentQrCode,
   generateSingleCardPdf,
   generateBatchA4Pdf,
@@ -26,6 +27,7 @@ export default function StudentIdCardModal({
 }) {
   const [currentStudent, setCurrentStudent] = useState(initialStudent);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [circularPhotoUrl, setCircularPhotoUrl] = useState('');
   const [themeMode, setThemeMode] = useState('auto'); // 'auto' | 'sd' | 'tk'
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [pdfProgress, setPdfProgress] = useState('');
@@ -40,12 +42,18 @@ export default function StudentIdCardModal({
     }
   }, [initialStudent, students, isOpen]);
 
-  // Generate QR Code saat siswa berganti
+  // Generate QR Code & Circular Photo saat siswa berganti (agar 100% identik dengan hasil PDF)
   useEffect(() => {
     let isMounted = true;
+    setCircularPhotoUrl('');
     if (currentStudent) {
       generateStudentQrCode(currentStudent).then((url) => {
         if (isMounted) setQrDataUrl(url || '');
+      });
+      const isP = String(currentStudent.jenis_kelamin || '').toLowerCase().includes('p');
+      const fb = isP ? '/avatars/akhwat.webp' : '/avatars/ikhwan.webp';
+      fetchCircularImageAsDataUrl(currentStudent.foto_siswa, fb).then((url) => {
+        if (isMounted && url) setCircularPhotoUrl(url);
       });
     }
     return () => { isMounted = false; };
@@ -200,9 +208,9 @@ export default function StudentIdCardModal({
               <div className="absolute left-1/2 -translate-x-1/2 top-[124px] w-[111px] h-[111px] rounded-full bg-gradient-to-br from-[#06573a] to-[#0a7a50] p-[2.5px] shadow-md z-10">
                 <div className="w-full h-full rounded-full overflow-hidden border-[1.5px] border-white bg-white flex items-center justify-center">
                   <img
-                    src={photoSrc}
+                    src={circularPhotoUrl || photoSrc}
                     alt={currentStudent.nama_siswa}
-                    className="w-full h-full rounded-full object-cover"
+                    className={`w-full h-full rounded-full object-cover ${circularPhotoUrl ? '' : 'object-top'}`}
                   />
                 </div>
               </div>

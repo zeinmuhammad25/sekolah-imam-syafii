@@ -30,6 +30,7 @@ const TeacherStudentAttendance = lazy(() => import('./components/teacher/Teacher
 const TeacherStudentAttendanceRecap = lazy(() => import('./components/teacher/TeacherStudentAttendanceRecap'));
 const TeacherSurveyRecap = lazy(() => import('./components/teacher/TeacherSurveyRecap'));
 const TeacherPPDB = lazy(() => import('./components/teacher/TeacherPPDB'));
+const TeacherBOS = lazy(() => import('./components/teacher/TeacherBOS'));
 
 // Route Protection dengan Direct Login Gate & Sesi Persisten
 const ProtectedRoute = ({ children }) => {
@@ -172,6 +173,10 @@ export default function App() {
           <Route
             path="/dashboard-guru/ppdb"
             element={<ProtectedRoute><TeacherLayout><TeacherPPDB /></TeacherLayout></ProtectedRoute>}
+          />
+          <Route
+            path="/dashboard-guru/bos"
+            element={<ProtectedRoute><TeacherLayout><TeacherBOS /></TeacherLayout></ProtectedRoute>}
           />
 
           {/* Fallback to Home */}

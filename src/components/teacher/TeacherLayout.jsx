@@ -29,7 +29,8 @@ import {
   ArrowLeft,
   QrCode,
   ClipboardList,
-  UserPlus
+  UserPlus,
+  Wallet
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -139,7 +140,7 @@ export default function TeacherLayout({ children }) {
 
   // Helper cek izin akses
   const hasPermission = (permKey) => {
-    if (permKey === 'ppdb' || permKey === 'angket') return true; // semua guru yang sudah login dapat mengakses PPDB & Angket Orang Tua
+    if (permKey === 'ppdb' || permKey === 'angket' || permKey === 'bos') return true; // semua guru yang sudah login dapat mengakses PPDB, Realisasi BOS, & Angket Orang Tua
     if (!currentUser) return true; // toleran saat sesi dimuat
     if (currentUser.role === 'superadmin') return true;
 
@@ -166,14 +167,6 @@ export default function TeacherLayout({ children }) {
       icon: LayoutDashboard,
       path: '/dashboard-guru',
       perm: 'dashboard',
-    },
-    {
-      type: 'item',
-      id: 'ppdb',
-      name: 'Pendaftaran PPDB',
-      icon: UserPlus,
-      path: '/dashboard-guru/ppdb',
-      perm: 'ppdb',
     },
     {
       type: 'group',
@@ -221,6 +214,22 @@ export default function TeacherLayout({ children }) {
         { name: 'Warta Terbaru', icon: Newspaper, path: '/dashboard-guru/warta', perm: 'warta' },
         { name: 'Galeri Video', icon: Youtube, path: '/dashboard-guru/video', perm: 'video' },
       ],
+    },
+    {
+      type: 'item',
+      id: 'bos',
+      name: 'Realisasi & Laporan BOS',
+      icon: Wallet,
+      path: '/dashboard-guru/bos',
+      perm: 'bos',
+    },
+    {
+      type: 'item',
+      id: 'ppdb',
+      name: 'Pendaftaran PPDB',
+      icon: UserPlus,
+      path: '/dashboard-guru/ppdb',
+      perm: 'ppdb',
     },
     {
       type: 'group',

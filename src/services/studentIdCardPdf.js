@@ -1,3 +1,5 @@
+import { cleanStudioRedHaloPixels } from './photoSegmenter.js';
+
 // Generator PDF & Desain Kartu Pelajar (ID Card) Siswa 1 Sisi (TK & SD)
 // Ukuran Standar 9 cm x 6 cm (60 mm x 90 mm) dengan QR Code Presensi Vektor & Pas Foto Melingkar
 // Desain Terpilih Resmi: Cream Pearl & Emerald/Forest 3D Gold Wave (TK-05 & SD-04), tanpa lubang gantungan & teks scan bawah
@@ -150,7 +152,50 @@ async function fetchImageAsDataUrl(url, fallbackUrl = '') {
   }
 }
 
-// Helper: Potong foto siswa menjadi lingkaran sempurna (Circular Crop PNG) dengan anti-aliasing
+// Hapus cache foto lingkaran saat admin memperbarui/menyesuaikan posisi foto siswa
+export function clearCircularPhotoCache(url = '') {
+  if (!url) {
+    imageBase64Cache.clear();
+    return;
+  }
+  const norm = normalizeImageUrl(url);
+  imageBase64Cache.delete(norm);
+  imageBase64Cache.delete(`circular_${norm}`);
+  imageBase64Cache.delete(url);
+  imageBase64Cache.delete(`circular_${url}`);
+}
+
+/**
+ * Hitung parameter framing melingkar yang menjaga ruang kepala atas (headroom) pas foto
+ * dan secara otomatis menambah padding latar merah studio bila subjek menyentuh tepi atas.
+ */
+export function computeCircularCropFraming({ sw, sh, isRedStudio = false, subjectTopY = null }) {
+  const safeW = Math.max(1, Number(sw) || 400);
+  const safeH = Math.max(1, Number(sh) || 400);
+  const size = Math.min(safeW, safeH) || 400;
+  const sx = Math.max(0, (safeW - size) / 2);
+  // Portrait pas foto: fokuskan dari atas (hanya geser 2% bukan 22% agar peci tidak terpotong!)
+  const sy = safeH > safeW ? Math.max(0, (safeH - size) * 0.02) : Math.max(0, (safeH - size) / 2);
+
+  let scale = 1;
+  let dx = 0;
+  let dy = 0;
+
+  const minHeadroom = size * 0.105;
+  if (isRedStudio && Number.isFinite(subjectTopY) && subjectTopY < minHeadroom) {
+    const targetTop = size * 0.115;
+    const span = Math.max(size * 0.35, size - subjectTopY);
+    scale = Math.max(0.82, Math.min(0.97, (size - targetTop) / span));
+    const destW = size * scale;
+    const destH = size * scale;
+    dx = (size - destW) / 2;
+    dy = size - destH; // jangkar bawah tetap rapat ke lingkaran bawah
+  }
+
+  return { size, sx, sy, scale, dx, dy };
+}
+
+// Helper: Potong foto siswa menjadi lingkaran sempurna (Circular Crop PNG) dengan Auto-Headroom Pas Foto
 export async function fetchCircularImageAsDataUrl(url, fallbackUrl = '') {
   const normUrl = normalizeImageUrl(url);
   const normFallback = normalizeImageUrl(fallbackUrl);
@@ -168,7 +213,65 @@ export async function fetchCircularImageAsDataUrl(url, fallbackUrl = '') {
         try {
           const sw = img.naturalWidth || img.width || 400;
           const sh = img.naturalHeight || img.height || 400;
-          const size = Math.min(sw, sh) || 400;
+          const baseFrame = computeCircularCropFraming({ sw, sh });
+          const { size, sx, sy } = baseFrame;
+
+          // 1. Render square crop ke kanvas sementara untuk mendeteksi warna merah studio & tinggi peci/kepala
+          const tmpCanvas = document.createElement('canvas');
+          tmpCanvas.width = size;
+          tmpCanvas.height = size;
+          const tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+          tmpCtx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+
+          let isRedStudio = false;
+          let sampledBg = '#b91c1c';
+          let subjectTopY = null;
+
+          try {
+            const tmpImageData = tmpCtx.getImageData(0, 0, size, size);
+            const { data } = tmpImageData;
+            const pxAt = (x, y) => {
+              const cx = Math.max(0, Math.min(size - 1, Math.round(x)));
+              const cy = Math.max(0, Math.min(size - 1, Math.round(y)));
+              const i = (cy * size + cx) * 4;
+              return [data[i], data[i + 1], data[i + 2]];
+            };
+            const [r1, g1, b1] = pxAt(4, 4);
+            const [r2, g2, b2] = pxAt(size - 5, 4);
+            const cornerDiff = Math.abs(r1 - r2) + Math.abs(g1 - g2) + Math.abs(b1 - b2);
+            const looksRed = r1 > 120 && r1 > g1 * 1.55 && r1 > b1 * 1.55;
+
+            if (looksRed && cornerDiff < 60) {
+              isRedStudio = true;
+              // Bersihkan kabut/halo tepi peci putih di atas latar merah secara otomatis
+              cleanStudioRedHaloPixels(tmpImageData);
+              tmpCtx.putImageData(tmpImageData, 0, 0);
+
+              const bgR = Math.round((r1 + r2) / 2);
+              const bgG = Math.round((g1 + g2) / 2);
+              const bgB = Math.round((b1 + b2) / 2);
+              sampledBg = `rgb(${bgR}, ${bgG}, ${bgB})`;
+
+              const scanMaxY = Math.round(size * 0.14);
+              const scanMinX = Math.round(size * 0.18);
+              const scanMaxX = Math.round(size * 0.82);
+              for (let y = 0; y < scanMaxY && subjectTopY === null; y++) {
+                for (let x = scanMinX; x <= scanMaxX; x++) {
+                  const idx = (y * size + x) * 4;
+                  const diff = Math.abs(data[idx] - bgR) + Math.abs(data[idx + 1] - bgG) + Math.abs(data[idx + 2] - bgB);
+                  if (diff > 55) {
+                    subjectTopY = y;
+                    break;
+                  }
+                }
+              }
+            }
+          } catch {
+            // Abaikan bila getImageData dibatasi
+          }
+
+          const framing = computeCircularCropFraming({ sw, sh, isRedStudio, subjectTopY });
+
           const canvas = document.createElement('canvas');
           canvas.width = size;
           canvas.height = size;
@@ -180,11 +283,16 @@ export async function fetchCircularImageAsDataUrl(url, fallbackUrl = '') {
           ctx.closePath();
           ctx.clip();
 
-          // Cover crop di tengah horizontal; untuk vertikal jika foto portrait, fokuskan ke area wajah atas (~20% dari atas)
-          const sx = Math.max(0, (sw - size) / 2);
-          const sy = sh > sw ? Math.max(0, (sh - size) * 0.22) : Math.max(0, (sh - size) / 2);
-          ctx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+          if (framing.scale < 1 && isRedStudio) {
+            ctx.fillStyle = sampledBg;
+            ctx.fillRect(0, 0, size, size);
+            ctx.drawImage(tmpCanvas, 0, 0, size, size, framing.dx, framing.dy, size * framing.scale, size * framing.scale);
+          } else {
+            ctx.drawImage(tmpCanvas, 0, 0, size, size);
+          }
 
+          tmpCanvas.width = 0;
+          tmpCanvas.height = 0;
           resolve(canvas.toDataURL('image/png'));
         } catch (e) {
           if (normFallback && target !== normFallback) {
